@@ -1,4 +1,8 @@
-"""Runtime configuration for the Caliber AI voice interviewer."""
+"""Environment and path configuration for the Caliber AI voice interviewer.
+
+Model IDs, voice parameters, VAD, and turn-handling settings live directly in
+`caliber_agent.server` so the entire voice pipeline can be read in one place.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +24,7 @@ _DEFAULT_ENV_FILE = find_workspace_root() / ".env"
 
 
 class AgentSettings(BaseSettings):
-    """Typed settings loaded from environment variables and the repo-root .env file."""
+    """Credentials, optional voice override, and local paths loaded from `.env`."""
 
     model_config = SettingsConfigDict(
         env_file=_DEFAULT_ENV_FILE,
@@ -34,26 +38,8 @@ class AgentSettings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
 
-    # Sarvam STTRealtime (saaras:v4)
-    sarvam_stt_model: str = "saaras:v4"
-    sarvam_stt_language: str = "en-IN"
-    sarvam_stt_stream_type: str = "fast"
-    sarvam_vad_min_silence_ms: int = 800
-    sarvam_vad_min_speech_ms: int = 120
-    sarvam_vad_sot_threshold: float = 0.6
-
-    # Sarvam LLM (conversational low-latency variant)
-    sarvam_llm_model: str = "sarvam-105b-conversations"
-
-    # Sarvam TTS (bulbul:v4-flash)
-    sarvam_tts_model: str = "bulbul:v4-flash"
-    sarvam_tts_language: str = "en-IN"
-    sarvam_tts_speaker: str = "dev_en_conversational"
-    sarvam_tts_pace: float = 0.95
-    sarvam_tts_min_buffer_size: int = 30
-
-    # LiveKit turn handling
-    endpointing_min_delay: float = 0.25
+    # Optional voice override (defaults to "sanchita_en_social" in server.py)
+    sarvam_tts_speaker: str = ""
 
     # Local fixture and recording output paths
     interview_fixture_path: str = ".local_fixtures/brief.json"

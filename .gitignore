@@ -6,6 +6,7 @@
 # Local personal fixtures (PII) & session audio/transcript exports
 .local_fixtures/
 .local_runs/
+console-recordings/
 
 # Python
 .venv/

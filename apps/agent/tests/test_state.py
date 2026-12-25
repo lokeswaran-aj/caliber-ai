@@ -226,10 +226,45 @@ def test_state_guards_duplicate_transitions() -> None:
         state.start_technical()
 
 
-def test_settings_defaults_match_verified_sarvam_models() -> None:
+def test_settings_defaults_cover_paths_and_blank_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for var in (
+        "SARVAM_API_KEY",
+        "SARVAM_TTS_SPEAKER",
+        "INTERVIEW_FIXTURE_PATH",
+        "RUNS_DIR",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
     settings = AgentSettings(_env_file=None)
 
-    assert settings.sarvam_stt_model == "saaras:v4"
-    assert settings.sarvam_llm_model == "sarvam-105b-conversations"
-    assert settings.sarvam_tts_model == "bulbul:v4-flash"
-    assert settings.sarvam_vad_min_silence_ms == 800
+    assert settings.sarvam_api_key == ""
+    assert settings.sarvam_tts_speaker == ""
+    assert settings.interview_fixture_path == ".local_fixtures/brief.json"
+    assert settings.runs_dir == ".local_runs"
+
+
+@pytest.mark.asyncio
+async def test_build_voice_session_wires_verified_sarvam_and_livekit_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SARVAM_TTS_SPEAKER", raising=False)
+    from caliber_agent.server import build_voice_session
+
+    state = InterviewState(brief=_sample_brief())
+    settings = AgentSettings(_env_file=None, sarvam_api_key="test-key")
+
+    session, tts = build_voice_session(settings, state)
+    try:
+        assert session.stt is not None and session.stt.model == "saaras:v4"
+        assert session.stt._opts.vad_sot_threshold == 0.7
+        assert session.stt._opts.vad_min_speech_ms == 250
+        assert session.llm is not None and session.llm.model == "sarvam-105b-conversations"
+        assert tts.model == "bulbul:v4-flash"
+        assert session.vad is not None and session.vad.model == "silero"
+        assert session.vad._opts.activation_threshold == 0.65
+        assert session.vad._opts.min_speech_duration == 0.15
+        assert session.options.interruption["min_words"] == 2
+    finally:
+        await session.aclose()

@@ -1,232 +1,346 @@
-# Tasks: Web App, Auth & Database Foundation (Module 2)
+# Tasks: Resume, Job Description & Interview Plan Intake (Module 3)
 
-> Linked plan: [tasks/plan.md](./plan.md) | Source spec: [spec/SPEC-web-auth-foundation.md](../spec/SPEC-web-auth-foundation.md)
+> Linked plan: [tasks/plan.md](./plan.md) | Source spec: [spec/SPEC-resume-jd-intake.md](../spec/SPEC-resume-jd-intake.md)
+> **Rule:** Implement **one task at a time**, test thoroughly, let the user review, and commit only after explicit user go-ahead.
 
-## Task 1: Add Docker PostgreSQL & root workspace configuration
+---
 
-**Description:** Add `docker-compose.yml` running `postgres:16-alpine` bound to `127.0.0.1:5432` with a healthcheck and persistent volume, create root `pnpm-workspace.yaml` (including `allowBuilds` for pnpm 12 `strictDepBuilds`) and root `package.json` (`packageManager` + convenience scripts), add `next-env.d.ts` and `*.tsbuildinfo` to `.gitignore`, and document the new local env vars in `.env.example` (appending local defaults to `.env` without overwriting existing keys).
+## Task 1a: Create `packages/caliber-shared` Pydantic schemas & re-wire `apps/agent`
+
+**Description:** Create `packages/caliber-shared` registered in root `pyproject.toml` (`members`, `known-first-party`, `testpaths`) and declare `[tool.uv.sources] caliber-shared = { workspace = true }` in `apps/agent/pyproject.toml` (and later `apps/api/pyproject.toml`). Implement:
+- `schemas/common.py`: shared `none_to_empty_list` `BeforeValidator`, `strip_unsafe_text` (strips `\x00` and lone UTF-16 surrogates), and `ConfigDict(hide_input_in_errors=True)` base model.
+- `schemas/brief.py`: `InterviewBrief`, `InterviewTopic`, `MemoryProbe`, `TopicCategory`, `Keyterm`, plus lenient `InterviewPlanDraft` / `InterviewTopicDraft` for LLM planner output.
+- `schemas/resume.py`: `ExtractedResume`, `ResumeBasics`, `ResumeExperience`, `ResumeProject`, `ResumeEducation`, `ResumeSkillGroup` (optional scalars + `None → []` list validators for Sarvam Doc AI compatibility) and `has_usable_content()` check.
+- `schemas/job_description.py`: `ExtractedJobDescription` (optional scalars + `None → []` list validators) and `has_usable_content()` check.
+- `schemas/doc_ai.py`: `pydantic_to_doc_ai_schema(model_cls)` flattening `$ref`/`$defs`, preserving sibling `description` next to `$ref`, unwrapping `anyOf` nullables, stripping JSON Schema metadata `"title"` (without touching properties named `"title"`), and emitting only `{type, properties, items, description, enum}`.
+- Keep `caliber_shared/__init__.py` free of storage imports so `apps/agent` doesn't pull in GCS.
+- Update `apps/agent/src/caliber_agent/fixtures.py` to import `InterviewBrief`, `InterviewTopic`, `MemoryProbe`, `TopicCategory`, `Keyterm` from `caliber_shared.schemas.brief`.
 
 **Acceptance criteria:**
-- [x] `docker-compose.yml` defines only `postgres:16-alpine` (no `fake-gcs-server` or `redis` yet), bound to `127.0.0.1:5432:5432`, with `pg_isready` healthcheck.
-- [x] `pnpm-workspace.yaml` configures `packages: ["apps/*"]` and root `allowBuilds` (`sharp: false`, `unrs-resolver: false`); root `package.json` specifies `packageManager`.
-- [x] `.gitignore` excludes `next-env.d.ts` and `*.tsbuildinfo` in addition to `.env`, `.env.*`, `.next/`, etc.
-- [x] `.env.example` documents `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_JWKS_URL`, `NEXT_PUBLIC_API_URL`, and `API_CORS_ORIGINS`; existing `.env` keys (`SARVAM_API_KEY`, `LIVEKIT_*`) are preserved untouched.
-- [x] `docker compose up -d --wait postgres` succeeds cleanly.
+- [ ] `uv sync --all-packages` resolves cleanly with `caliber-shared` workspace dependency.
+- [ ] `ExtractedResume` and `ExtractedJobDescription` cleanly accept `null` for missing scalars and missing lists (coercing `null → []`) and enforce `hide_input_in_errors=True`.
+- [ ] `pydantic_to_doc_ai_schema()` outputs only `{type, properties, items, description, enum}`, preserves sibling descriptions on `$ref` fields, and preserves any object property literally named `"title"`.
+- [ ] `apps/agent` offline test suite passes 100% with zero regressions.
 
 **Verification:**
-- [x] `docker compose up -d --wait postgres && docker compose ps` shows `postgres` healthy on `127.0.0.1:5432`
-- [x] `git status` confirms `.env` stays gitignored
+- [ ] `uv run --package caliber-shared pytest packages/caliber-shared/tests/test_schemas.py -v`
+- [ ] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
+- [ ] `uv run ruff check packages/caliber-shared apps/agent && uv run ruff format --check packages/caliber-shared apps/agent`
 
 **Dependencies:** None
 
 **Files likely touched:**
-- `docker-compose.yml`
-- `pnpm-workspace.yaml`
-- `package.json`
-- `.env.example`
-- `.gitignore`
+- `pyproject.toml`
+- `uv.lock`
+- `packages/caliber-shared/pyproject.toml`
+- `packages/caliber-shared/src/caliber_shared/__init__.py`
+- `packages/caliber-shared/src/caliber_shared/schemas/__init__.py`
+- `packages/caliber-shared/src/caliber_shared/schemas/common.py`
+- `packages/caliber-shared/src/caliber_shared/schemas/brief.py`
+- `packages/caliber-shared/src/caliber_shared/schemas/resume.py`
+- `packages/caliber-shared/src/caliber_shared/schemas/job_description.py`
+- `packages/caliber-shared/src/caliber_shared/schemas/doc_ai.py`
+- `packages/caliber-shared/tests/test_schemas.py`
+- `apps/agent/pyproject.toml`
+- `apps/agent/src/caliber_agent/fixtures.py`
 
-**Estimated scope:** Small (5 files)
+**Estimated scope:** Small–Medium
 
 ---
 
-## Task 2a: Bootstrap `apps/api` package, DB connection, CORS-safe errors & `GET /health`
+## Task 1b: Add `fake-gcs-server` + `redis` Docker infra & async `ObjectStorage`
 
-**Description:** Create `apps/api/pyproject.toml`, register `apps/api` in root `pyproject.toml` (`[tool.uv.workspace]`, `known-first-party`, and `testpaths`), install core dependencies via `uv add` (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`, plus dev deps `pytest`, `pytest-asyncio`, `httpx`, `ruff`), and implement `config.py` (shared `DATABASE_URL` normalization, `env_ignore_empty=True`, `str.rstrip("/")` URLs, `NoDecode` comma-split CORS origins), `db.py` (async engine with `connect_timeout`, `Base`, `get_db_session`), `errors.py` (Starlette `HTTPException`, `RequestValidationError`, and inner 500 JSON middleware wrapped by `CORSMiddleware`), `routes/health.py`, `main.py`, and `test_health.py`.
+**Description:** Add `fsouza/fake-gcs-server` (bound to `127.0.0.1:4443`, `command: ["-scheme", "http", "-port", "4443"]`, named volume mounted at `/storage`, `wget` healthcheck against `/_internal/healthcheck`) and `redis:7-alpine` (bound to `127.0.0.1:6379`, `redis-cli ping` healthcheck) to `docker-compose.yml`. Document `GCS_BUCKET_NAME`, `STORAGE_EMULATOR_HOST`, `REDIS_URL`, and `FIRECRAWL_API_KEY` in `.env.example` (appending local defaults to `.env` without modifying existing keys). Add `google-cloud-storage` to `packages/caliber-shared` and implement `caliber_shared/storage.py`:
+- `ObjectStorage(bucket_name, api_endpoint=None, project="caliber-local", timeout_sec=10.0)` passing `client_options={"api_endpoint": api_endpoint}` and `AnonymousCredentials()` explicitly when `api_endpoint` is set (never relying on `os.environ`).
+- Always use `bucket.blob(key)` (never `bucket.get_blob(key)`) so emulator ports work cleanly.
+- Expose async methods (`ensure_bucket`, `upload_bytes`, `download_bytes`, `delete_object`) wrapping sync GCS SDK calls in `asyncio.to_thread` with bounded `timeout` and `retry=None` on startup checks so unreachable storage fails fast.
+- Distinguish `NotFound` (`delete_object` returns `False` idempotently) from other storage errors (re-raised cleanly as `StorageError`).
 
 **Acceptance criteria:**
-- [x] `apps/api/pyproject.toml` sets `[tool.fastapi] entrypoint = "caliber_api.main:app"` and resolves all deps via `uv add` (no `python-dotenv`, no `pyjwt` yet).
-- [x] `config.py` normalizes `postgresql://` → `postgresql+psycopg://`, strips trailing slashes on auth URLs, splits comma-separated `API_CORS_ORIGINS`, and ignores empty env vars so blank `BETTER_AUTH_JWKS_URL=` falls back cleanly.
-- [x] `errors.py` formats Starlette 404/405, FastAPI 422, and unhandled 500s into `{ "error": { "code", "message", "details?" } }`, with CORS headers still present on 500 responses.
-- [x] `GET /health` runs `SELECT 1` with a bounded `connect_timeout` (`200` ok, `503` degraded).
-- [x] `test_health.py` passes (covering 200 ok, 503 DB failure, 404 error envelope, and 500 error envelope with `Origin` CORS header).
+- [ ] `docker compose up -d --wait postgres redis fake-gcs-server` brings all 3 services healthy.
+- [ ] `ObjectStorage` does not rely on `os.environ["STORAGE_EMULATOR_HOST"]` and works via explicit `api_endpoint`.
+- [ ] Emulator-marked tests (`@pytest.mark.emulator`) prove `ensure_bucket` → `upload_bytes` → `download_bytes` → `delete_object` → idempotent second `delete_object` against live `fake-gcs-server`.
+- [ ] Unit tests verify error mapping (`NotFound` vs transient `StorageError`).
 
 **Verification:**
-- [x] `uv run --package caliber-api pytest apps/api/tests/test_health.py -v`
-- [x] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
+- [ ] `docker compose up -d --wait postgres redis fake-gcs-server && docker compose ps`
+- [ ] `uv run --package caliber-shared pytest packages/caliber-shared/tests -v`
+- [ ] `uv run ruff check packages/caliber-shared && uv run ruff format --check packages/caliber-shared`
 
-**Dependencies:** Task 1
+**Dependencies:** Task 1a
 
 **Files likely touched:**
-- `pyproject.toml`
+- `docker-compose.yml`
+- `.env.example`
+- `pyproject.toml` (register `emulator` pytest marker)
 - `uv.lock`
+- `packages/caliber-shared/pyproject.toml`
+- `packages/caliber-shared/src/caliber_shared/storage.py`
+- `packages/caliber-shared/tests/test_storage.py`
+
+**Estimated scope:** Small (6–7 files)
+
+---
+
+## Task 2: Extend `apps/api` config, add DB models (`resumes`, `job_descriptions`, `interviews`), Alembic migration & real-Postgres test harness
+
+**Description:** Add `caliber-shared` (`[tool.uv.sources] caliber-shared = { workspace = true }`) to `apps/api/pyproject.toml`. Extend `ApiSettings` in `config.py` with `gcs_bucket_name`, `storage_emulator_host`, `redis_url`, `sarvam_api_key`, `firecrawl_api_key`, `max_pdf_upload_bytes` (`10 * 1024 * 1024`), and `max_active_jobs_per_user` (`3`). Create `caliber_api/models.py` defining:
+- Lightweight Better Auth `user` table stub (`Column("id", Text, primary_key=True)`) on `Base.metadata` (excluded by `BETTER_AUTH_TABLES` Alembic guards).
+- `DocumentStatus`, `InterviewStatus`, `Resume`, `JobDescription`, `Interview` with Python-side UTC timestamps (`default=_utcnow`, `onupdate=_utcnow`), composite `(user_id, created_at DESC)` indexes (no duplicate standalone `user_id` index), `demo_preset_id` on `resumes`/`job_descriptions`, `NOT NULL` `role_title` on `interviews`, and `ON DELETE CASCADE` / `ON DELETE SET NULL` FKs.
+- Import `caliber_api.models` in `apps/api/alembic/env.py`, generate & apply the Alembic migration, verify `alembic check` zero drift, and set up a dedicated real-Postgres integration test fixture (using an isolated test database/schema with a stub `user` table) so Tasks 2, 4, and 5 verify real FK cascades, JSONB persistence, and ownership isolation.
+
+**Acceptance criteria:**
+- [ ] `alembic upgrade head` and `alembic check` succeed cleanly with Better Auth's 5 tables untouched.
+- [ ] Real-Postgres integration tests verify `resumes`, `job_descriptions`, and `interviews` inserts, `updated_at` advancement on async update, `ON DELETE CASCADE` from `user`, `ON DELETE SET NULL` from `resumes`/`job_descriptions` to `interviews`, and JSONB round-trip.
+- [ ] `test_alembic.py` continues to pass with real FK models registered on `Base.metadata`.
+
+**Verification:**
+- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+- [ ] `uv run --package caliber-api pytest apps/api/tests -v`
+- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+
+**Dependencies:** Task 1b
+
+**Files likely touched:**
 - `apps/api/pyproject.toml`
-- `apps/api/src/caliber_api/__init__.py`
+- `uv.lock`
 - `apps/api/src/caliber_api/config.py`
-- `apps/api/src/caliber_api/db.py`
+- `apps/api/src/caliber_api/models.py`
+- `apps/api/alembic/env.py`
+- `apps/api/alembic/versions/*_add_resume_jd_interview_tables.py`
+- `apps/api/tests/conftest.py`
+- `apps/api/tests/test_alembic.py`
+- `apps/api/tests/test_models.py`
+
+**Estimated scope:** Small–Medium
+
+---
+
+## Task 3: Build generic async PDF/URL intake, Sarvam extraction, Firecrawl, two-step planner & demo preset services
+
+**Description:** Add `sarvamai` and `firecrawl` to `apps/api` via `uv add`. Implement modular services under `apps/api/src/caliber_api/services/`:
+- `errors.py`: `ExtractionError`, `NonRetryableExtractionError`, `TransientExtractionError`.
+- `pdf_intake.py`: shared `validate_pdf_upload()` (`.pdf`, MIME, `%PDF-` magic header, `<=10 MiB`, sanitized filename `<=255` chars) and `build_document_gcs_key(prefix, user_id, doc_id)`.
+- `url_validation.py`: `validate_jd_url(url)` raising `APIError(422, code="UNSUPPORTED_URL", ...)` directly for `linkedin.com` / `*.linkedin.com` / `lnkd.in` (including trailing-dot variants), and `APIError(422, code="INVALID_URL", ...)` for non-`http(s)`, IP literals, dotless hosts, or URLs `>2048` chars.
+- `sarvam_extract.py`: generic `SarvamExtractor` using `AsyncSarvamAI`:
+  - `extract_pdf_to_model(pdf_bytes, filename, model_cls, instructions, idempotency_key)` — submits/polls Document AI `extract` (`language="en-IN"`, `mode="basic"`, `idempotency_key=...`), handles `completed` & `partially_completed` (checking `has_usable_content()`), raises `NonRetryableExtractionError` vs `TransientExtractionError`.
+  - `extract_text_to_model(text, model_cls, system_prompt, ...)` — calls `/v2/chat/completions` (`model="sarvam-105b"`, `max_tokens=4096`, `reasoning_effort="low"`, `response_format={"type": "json_object"}`), embeds JSON schema in prompt, delimits untrusted text with XML tags, rejects `finish_reason == "length"`, strips NUL/surrogates, validates via Pydantic + 1 repair retry.
+- `firecrawl_client.py`: `FirecrawlScraper` using `AsyncFirecrawl.scrape(url, formats=["markdown"], only_main_content=True)` checking `metadata.status_code` (`200..299`), failing `403`/4xx or `<200`-char stubs as `NonRetryableExtractionError`, and capping output to `40_000` chars.
+- `planner.py`: generates lenient `InterviewPlanDraft` via `extract_text_to_model`, sanitizes keyterms (`<=50`, `1..64` chars, deduped), slugs/deduplicates topic IDs, fits topic minutes to `target_duration_min`, injects server-owned `brief_id`, `candidate_name` (fallback `"Candidate"`), `target_duration_min`, `past_mistakes=[]`, and returns validated `InterviewBrief`.
+- `demo_presets.py`: 2 realistic, PII-free presets (`fullstack_ai`, `backend_swe`) returning typed `(ExtractedResume, ExtractedJobDescription)`.
+
+**Acceptance criteria:**
+- [ ] All Sarvam and Firecrawl calls are genuinely async (no blocking sync I/O on the event loop).
+- [ ] Both Resume PDF and JD PDF use `extract_pdf_to_model()`; both JD URL/text and planner use `extract_text_to_model()`.
+- [ ] `validate_jd_url()` raises `APIError(422)` directly for LinkedIn (including trailing-dot / subdomain / `lnkd.in`), IP literals, and dotless hosts.
+- [ ] `planner.py` guarantees a valid `InterviewBrief` even when raw LLM keyterms exceed 64 chars or topic IDs collide, and balances topic minutes to `target_duration_min`.
+- [ ] Comprehensive offline unit tests pass (mocked Sarvam/Firecrawl), plus opt-in `@pytest.mark.live` smoke tests.
+
+**Verification:**
+- [ ] `uv run --package caliber-api pytest apps/api/tests/test_services.py -m "not live" -v`
+- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+
+**Dependencies:** Task 2
+
+**Files likely touched:**
+- `apps/api/pyproject.toml`
+- `uv.lock`
+- `apps/api/src/caliber_api/services/__init__.py`
+- `apps/api/src/caliber_api/services/errors.py`
+- `apps/api/src/caliber_api/services/pdf_intake.py`
+- `apps/api/src/caliber_api/services/url_validation.py`
+- `apps/api/src/caliber_api/services/sarvam_extract.py`
+- `apps/api/src/caliber_api/services/firecrawl_client.py`
+- `apps/api/src/caliber_api/services/planner.py`
+- `apps/api/src/caliber_api/services/demo_presets.py`
+- `apps/api/tests/test_services.py`
+
+**Estimated scope:** Medium
+
+---
+
+## Task 4: Wire Redis + ARQ job queue, early 413 body guard & background worker (`queue.py`, `worker.py`)
+
+**Description:** Add `arq` to `apps/api` via `uv add`. Implement:
+- `caliber_api/queue.py`: `JobQueue` wrapping `ArqRedis` with resilient lazy/short-timeout (`2s`) connection handling (so FastAPI boots cleanly even if Redis is temporarily down, returning `503` on enqueue) and unique job IDs (`enqueue_extract_resume`, `enqueue_extract_job_description`, `enqueue_generate_interview_plan`).
+- `caliber_api/main.py` & `errors.py`: wire `ObjectStorage` + `JobQueue` in `lifespan` (no startup crash if Redis/GCS is temporarily down) and add an early `11 MiB` request body limit middleware (inside `CORSMiddleware`) returning our uniform `413 PAYLOAD_TOO_LARGE` JSON error envelope with CORS headers intact.
+- `caliber_api/worker.py`: `WorkerSettings` (`redis_settings` from `REDIS_URL`, `job_timeout=180`, `max_tries=2`, `keep_result=0`, `on_startup`, `on_shutdown`, `cron_jobs=[cron(reap_stale_jobs, minute={0,5,10,15,20,25,30,35,40,45,50,55})]`) implementing:
+  - `extract_resume_job(ctx, resume_id)`
+  - `extract_job_description_job(ctx, jd_id)`
+  - `generate_interview_plan_job(ctx, interview_id)`
+  - `reap_stale_jobs(ctx)` (fails in-progress rows with `updated_at < now() - 10 min`)
+- Every job uses short DB sessions (closed during external I/O), conditional `UPDATE`s (reclaiming `processing` on retry; cleanly no-oping if row was deleted mid-job), `async with asyncio.timeout(150):`, explicit `Retry(defer=10 * job_try)` on transient errors while `job_try < max_tries`, and marks `failed` when `job_try >= max_tries` or on `NonRetryableExtractionError` / deleted linked resume or JD.
+
+**Acceptance criteria:**
+- [ ] FastAPI boots cleanly even when Redis/GCS are offline, and returns `413 PAYLOAD_TOO_LARGE` JSON envelope with CORS headers on >11 MiB requests.
+- [ ] Worker tests prove: happy paths (`pdf`, `url`, `text`, `plan`), transient error raises `Retry` on try 1 and marks `failed` on try 2, `asyncio.timeout` marks `failed` cleanly, mid-job row deletion exits without `StaleDataError`, deleted linked resume marks interview `failed`, and `reap_stale_jobs` marks old stuck rows `failed`.
+
+**Verification:**
+- [ ] `uv run --package caliber-api pytest apps/api/tests/test_worker.py apps/api/tests/test_health.py -v`
+- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+
+**Dependencies:** Task 3
+
+**Files likely touched:**
+- `apps/api/pyproject.toml`
+- `uv.lock`
+- `apps/api/src/caliber_api/queue.py`
+- `apps/api/src/caliber_api/worker.py`
 - `apps/api/src/caliber_api/errors.py`
-- `apps/api/src/caliber_api/routes/__init__.py`
-- `apps/api/src/caliber_api/routes/health.py`
 - `apps/api/src/caliber_api/main.py`
 - `apps/api/tests/conftest.py`
 - `apps/api/tests/test_health.py`
+- `apps/api/tests/test_worker.py`
 
-**Estimated scope:** Medium (backend package bootstrap — small single-purpose files)
+**Estimated scope:** Medium
 
 ---
 
-## Task 2b: Wire Alembic (sync template + Better Auth guards) & initial baseline
+## Task 5: Build authenticated REST routes (`/api/resumes`, `/api/job-descriptions`, `/api/demo/presets`, `/api/interviews`)
 
-**Description:** Add `alembic` via `uv add --package caliber-api alembic`, define `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` in `caliber_api/db.py`, configure `apps/api/alembic.ini` (`script_location = %(here)s/alembic`) and sync `apps/api/alembic/env.py` (passing `settings.sqlalchemy_database_url` directly to `create_engine`, never through `.ini`), create an empty initial baseline migration, apply it to Docker Postgres, and add `test_alembic.py`.
+**Description:** Implement user-scoped FastAPI route modules and compact list vs full detail DTOs:
+- `routes/intake_helpers.py`: shared per-user active-job concurrency guard (`>=3` active jobs → `429 TOO_MANY_REQUESTS`), shared commit-then-enqueue helper (marks row `failed` + returns `503` if Redis enqueue fails), shared GCS-first delete helper (keeps DB row + returns `503` if GCS delete fails for any reason other than `NotFound`).
+- `routes/resumes.py`: `POST /api/resumes` (`202`), `GET /api/resumes` (lightweight summary list), `GET /api/resumes/{id}` (full detail), `DELETE /api/resumes/{id}` (`204`).
+- `routes/job_descriptions.py`: `POST /api/job-descriptions` (`202` for URL/text; LinkedIn returns `422` with exact message), `POST /api/job-descriptions/upload` (`202` for PDF), `GET /api/job-descriptions` (lightweight list), `GET /api/job-descriptions/{id}`, `DELETE /api/job-descriptions/{id}` (`204`).
+- `routes/demo.py`: `GET /api/demo/presets`, `POST /api/demo/presets/{preset_id}` (idempotent per user + preset; reuses existing ready demo Resume & JD rows if present).
+- `routes/interviews.py`: `POST /api/interviews` (`202`; verifies ownership + `ready` status, `409` otherwise), `GET /api/interviews` (lightweight list), `GET /api/interviews/{id}`, `DELETE /api/interviews/{id}` (`204`).
+- Register all routers in `main.py` and write real-Postgres route integration tests covering auth, cross-user `404` isolation, LinkedIn `422` exact error message, bad PDF `422`, concurrency cap `429`, enqueue failure `503` rollback to `failed`, GCS-first delete failure `503`, demo idempotency, and `409` on unready dependencies.
 
 **Acceptance criteria:**
-- [x] `caliber_api/db.py` exports `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` excluding `user`, `session`, `account`, `verification`, and `jwks` while permitting app tables.
-- [x] `apps/api/alembic/env.py` imports both filters from `caliber_api.db`, registers both `include_name` and `include_object`, and reads the URL directly from `get_settings().sqlalchemy_database_url`.
-- [x] `alembic -c apps/api/alembic.ini upgrade head` and `alembic -c apps/api/alembic.ini check` succeed against local Docker Postgres with zero domain tables created.
-- [x] `test_alembic.py` imports and tests both `alembic_include_name` and `alembic_include_object` cleanly without invoking Alembic runtime globals.
+- [ ] All endpoints enforce `CurrentUserDep` and strict `user_id` ownership (`404` for another user's ID).
+- [ ] List endpoints omit `extracted_json`, `raw_text`, and `interview_plan_json`.
+- [ ] `POST /api/job-descriptions` with a LinkedIn URL returns `422` with `"error.code == 'UNSUPPORTED_URL'"` and the exact user-friendly LinkedIn message.
+- [ ] `POST /api/demo/presets/fullstack_ai` called twice for the same user returns the same ready Resume & JD IDs (no duplicates).
+- [ ] Live local smoke test (Postgres + Redis + `fake-gcs-server` + FastAPI + ARQ worker) completes a real end-to-end `202` → `ready` extraction and plan generation.
 
 **Verification:**
-- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
-- [x] `uv run --package caliber-api pytest apps/api/tests/test_alembic.py -v`
-- [x] `uv run --package caliber-api ruff check apps/api/`
-
-**Dependencies:** Task 2a
-
-**Files likely touched:**
-- `apps/api/pyproject.toml`
-- `uv.lock`
-- `apps/api/src/caliber_api/db.py`
-- `apps/api/alembic.ini`
-- `apps/api/alembic/env.py`
-- `apps/api/alembic/versions/*_initial_baseline.py`
-- `apps/api/tests/test_alembic.py`
-
-**Estimated scope:** Small–Medium (5–6 files)
-
----
-
-## Task 3: Add Better Auth `EdDSA` JWKS verifier & protected `GET /api/me`
-
-**Description:** Install `pyjwt[crypto]` via `uv add --package caliber-api "pyjwt[crypto]"`, implement `apps/api/src/caliber_api/auth.py` with a sync `def get_current_user` dependency (so FastAPI executes blocking `PyJWKClient` fetches in its threadpool, with `timeout=5`, `lifespan=300`, no `cache_keys=True`, `algorithms=["EdDSA"]`, `options={"require": ["exp", "iss", "aud", "sub"]}`, mapping `(PyJWKClientConnectionError, PyJWKSetError, json.JSONDecodeError)` → `503` and `PyJWTError` → `401`), expose `GET /api/me` in `routes/me.py`, and add thorough Ed25519 tests in `test_auth.py`.
-
-**Acceptance criteria:**
-- [x] `get_current_user` is a plain `def` using `PyJWKClient(timeout=5, lifespan=300)` without `cache_keys=True`.
-- [x] `GET /api/me` returns `200` `{"user_id", "email", "name"}` (with `user_id` from `sub`) for valid `EdDSA` tokens.
-- [x] Returns `401 UNAUTHORIZED` for missing/malformed header, expired token, wrong signature, wrong algorithm, wrong `iss`, wrong `aud`, missing `sub`, and unknown `kid`; returns `503 SERVICE_UNAVAILABLE` when JWKS fetch cannot connect.
-- [x] `test_auth.py` generates an ephemeral Ed25519 keypair and stubs `PyJWKClient.fetch_data` so real `kid` lookup and signature verification are exercised.
-
-**Verification:**
-- [x] `uv run --package caliber-api pytest apps/api/tests -v`
-- [x] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
-- [x] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
-
-**Dependencies:** Task 2a
-
-**Files likely touched:**
-- `apps/api/pyproject.toml`
-- `uv.lock`
-- `apps/api/src/caliber_api/auth.py`
-- `apps/api/src/caliber_api/routes/me.py`
-- `apps/api/src/caliber_api/main.py`
-- `apps/api/tests/conftest.py`
-- `apps/api/tests/test_auth.py`
-
-**Estimated scope:** Small–Medium (5–6 files)
-
----
-
-## Checkpoint: Backend Foundation Verified
-- [x] Docker PostgreSQL healthy & Alembic baseline applied
-- [x] All `apps/api` tests (`test_health`, `test_alembic`, `test_auth`), `ruff`, and `apps/agent` offline tests pass
-
----
-
-## Task 4: Scaffold `apps/web` (Next.js + Tailwind v4 + HeroUI v3), wire Better Auth & prove live JWT contract
-
-**Description:** Scaffold Next.js App Router (TypeScript + Tailwind v4) in `apps/web` with `--skip-install` (deleting any nested `apps/web/pnpm-workspace.yaml`), install `@heroui/react`, `@heroui/styles`, `better-auth`, `pg`, `@types/pg`, and devDependency `auth` via `pnpm add`, add `"typecheck": "next typegen && tsc --noEmit"`, configure `globals.css` (`@import "tailwindcss";` strictly before `@import "@heroui/styles";`), create `src/lib/load-root-env.ts` (`process.loadEnvFile()` guarded by `existsSync`, imported first by both `next.config.ts` and `src/lib/auth.ts`), wire Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()` last, no `"server-only"`), run Better Auth DB migrate + `alembic check`, and prove the real `Better Auth → /api/auth/token → FastAPI /api/me` contract live via curl.
-
-**Acceptance criteria:**
-- [x] Single root `pnpm-workspace.yaml` + `pnpm-lock.yaml` install cleanly under pnpm 12 (`strictDepBuilds` satisfied).
-- [x] `apps/web/src/lib/load-root-env.ts` loads repo-root `.env` without overriding existing env vars and is imported first in `next.config.ts` and `src/lib/auth.ts`.
-- [x] `pnpm --filter web exec better-auth migrate --yes` creates `user`, `session`, `account`, `verification`, and `jwks` cleanly in Docker Postgres.
-- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini check` reports zero drift against Better Auth's 5 tables.
-- [x] Live curl smoke test (sign up with cookie jar → `GET /api/auth/token` → `GET http://localhost:8000/api/me` with `Authorization: Bearer <jwt>`) returns `200 OK` with the signed-up user's `user_id` and `email`.
-
-**Verification:**
-- [x] `pnpm --filter web exec better-auth migrate --yes`
-- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini check`
-- [x] Live curl check against `:3000` + `:8000` returning `200 OK` from `/api/me`
-- [x] `pnpm --filter web typecheck && pnpm --filter web lint`
-
-**Dependencies:** Task 1, Task 2b, Task 3
-
-**Files likely touched:**
-- `pnpm-lock.yaml`
-- `apps/web/package.json`
-- `apps/web/next.config.ts`
-- `apps/web/eslint.config.mjs`
-- `apps/web/tsconfig.json`
-- `apps/web/src/app/globals.css`
-- `apps/web/src/app/layout.tsx`
-- `apps/web/src/lib/load-root-env.ts`
-- `apps/web/src/lib/auth.ts`
-- `apps/web/src/lib/auth-client.ts`
-- `apps/web/src/app/api/auth/[...all]/route.ts`
-
-**Estimated scope:** Medium (Next.js scaffold + Better Auth setup)
-
----
-
-## Task 5: Build Auth pages (`/`, `/sign-in`, `/sign-up`) & server-guarded `/dashboard` wired to FastAPI `/api/me`
-
-**Description:** Build a clean, cohesive Caliber AI UI using HeroUI v3 components (verified against HeroUI v3 MCP component docs) and `next/link` for client navigation: a crisp landing page (`/`), email + password `/sign-in` and `/sign-up` pages with validation and clear error feedback, a typed `src/lib/api-client.ts` that fetches a Better Auth JWT via `authClient.token()` and attaches `Authorization: Bearer`, and a Server Component-guarded `/dashboard` (`auth.api.getSession({ headers: await headers() })` → `redirect("/sign-in")`) that verifies live identity against FastAPI `GET /api/me` and supports Sign Out.
-
-**Acceptance criteria:**
-- [x] `dashboard/page.tsx` enforces authentication on the server via `auth.api.getSession({ headers: await headers() })` and redirects unauthenticated visitors to `/sign-in`; `/sign-in` and `/sign-up` redirect authenticated visitors to `/dashboard`.
-- [x] `/sign-up` creates a real account in Postgres and redirects to `/dashboard`; `/sign-in` authenticates an existing account and redirects to `/dashboard`.
-- [x] `src/lib/api-client.ts` obtains a Better Auth JWT via `authClient.token()` and sends `Authorization: Bearer` to `${NEXT_PUBLIC_API_URL}/api/me`.
-- [x] `/dashboard` renders account details, live FastAPI `/api/me` verification status, and a working Sign Out button.
-- [x] `pnpm --filter web typecheck`, `lint`, and `build` all pass cleanly.
-
-**Verification:**
-- [x] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
+- [ ] `uv run --package caliber-api pytest apps/api/tests -v`
+- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+- [ ] Live smoke test against running FastAPI + ARQ worker
 
 **Dependencies:** Task 4
 
 **Files likely touched:**
-- `apps/web/src/lib/api-client.ts`
-- `apps/web/src/app/page.tsx`
-- `apps/web/src/app/sign-in/page.tsx`
-- `apps/web/src/app/sign-up/page.tsx`
-- `apps/web/src/app/dashboard/page.tsx`
-- `apps/web/src/app/dashboard/sign-out-button.tsx`
-- `apps/web/src/app/dashboard/backend-verification-card.tsx`
+- `apps/api/src/caliber_api/routes/intake_helpers.py`
+- `apps/api/src/caliber_api/routes/resumes.py`
+- `apps/api/src/caliber_api/routes/job_descriptions.py`
+- `apps/api/src/caliber_api/routes/demo.py`
+- `apps/api/src/caliber_api/routes/interviews.py`
+- `apps/api/src/caliber_api/main.py`
+- `apps/api/tests/test_intake_routes.py`
 
-**Estimated scope:** Medium (6 files)
-
----
-
-## Checkpoint: Full-Stack Static & Build Checks
-- [x] `pnpm --filter web typecheck`, `lint`, and `build` pass
-- [x] `apps/api` tests & lint pass; `apps/agent` offline tests pass
+**Estimated scope:** Medium
 
 ---
 
-## Task 6: Live full-stack browser verification & update docs
+## Checkpoint: Backend Pipeline Verified
+- [ ] All `caliber-shared`, `caliber-api` (unit + real-Postgres + emulator), and `caliber-agent` tests, `alembic check`, and `ruff` checks pass
+- [ ] Live local API + ARQ worker + Redis + `fake-gcs-server` smoke test verified
 
-**Description:** Start Docker Postgres, FastAPI (`uv run --directory apps/api fastapi dev`), and Next.js (`pnpm --filter web dev`) together and verify the complete user flow live in a real browser (unauthenticated redirect, Sign Up, `/dashboard` live `GET http://localhost:8000/api/me` `200 OK` with zero CORS/console errors, Sign Out, redirect, Sign In). Update `docs/code-map.md` and `README.md` with all new files and local run commands.
+---
+
+## Task 6a: Build shared frontend intake primitives & Resume flow on `/interviews/new` (`apps/web`)
+
+**Description:** Create clean, reusable frontend API, polling, and HeroUI v3 components (verified against HeroUI v3 MCP docs):
+- `src/lib/intake-api.ts`: typed interfaces (`ResumeSummary`, `ResumeDetail`, `JobDescriptionSummary`, `JobDescriptionDetail`, `InterviewSummary`, `InterviewDetail`, `InterviewBrief`, `DemoPreset`) and Axios calls using `{ timeout: 120_000 }` on PDF uploads (`uploadResume`, `uploadJobDescriptionPdf`).
+- `src/hooks/use-polling-resource.ts`: reusable `usePollingResource` wrapping TanStack Query with `refetchInterval: 2000` only while status is in-progress, stopping immediately on terminal status (`ready`/`failed`), `401`/`404` Axios errors, or after `3 minutes` max elapsed polling, and invoking an `onTerminal` callback to invalidate parent list caches cleanly.
+- `src/components/intake/pdf-upload-dropzone.tsx`: shared drag-and-drop / file picker component (client-side `.pdf` + `10 MiB` validation + explicit DPDP storage/processing consent checkbox) reused for both Resume PDF and JD PDF uploads.
+- `src/components/intake/status-chip.tsx`: consistent HeroUI `Chip` status indicator (`Queued`, `Extracting...`, `Generating Plan...`, `Ready`, `Failed`).
+- `src/app/interviews/new/page.tsx` (server-guarded via `getSession()`) + `src/app/interviews/new/resume-section.tsx` + initial `interview-setup-client.tsx` shell wiring Resume PDF upload, existing-resume selector, delete action, live polling, and compact read-only extracted resume summary card.
 
 **Acceptance criteria:**
-- [x] Live `GET http://localhost:8000/health` returns `200 {"status": "ok", "database": "ok"}`.
-- [x] Live browser flow completes Sign Up → `/dashboard` (displaying live FastAPI-verified user ID & email from `/api/me`) → Sign Out → `/dashboard` redirect to `/sign-in` → Sign In, with zero console errors or CORS failures.
-- [x] `docs/code-map.md` documents every new file in `apps/api`, `apps/web`, and root config; `README.md` documents how to start Postgres, API, and Web locally.
+- [ ] PDF uploads use a `120s` Axios timeout while standard JSON calls retain `10s`.
+- [ ] Upload button stays disabled until the user checks the consent checkbox and selects a valid `.pdf` `<= 10 MiB`.
+- [ ] `usePollingResource` stops polling on `ready`, `failed`, `401`, `404`, and `3 min` timeout, and invalidates the resumes list query on upload, delete, and terminal transition.
+- [ ] `pnpm --filter web typecheck`, `lint`, and `build` pass cleanly.
 
 **Verification:**
-- [x] Live browser & HTTP verification against running `:3000` and `:8000` servers
-- [x] Final regression sweep: `apps/api` pytest + ruff, `apps/agent` offline pytest + ruff, `apps/web` typecheck + lint + build
+- [ ] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
 
 **Dependencies:** Task 5
 
 **Files likely touched:**
-- `docs/code-map.md`
-- `README.md`
+- `apps/web/src/lib/intake-api.ts`
+- `apps/web/src/hooks/use-polling-resource.ts`
+- `apps/web/src/components/intake/pdf-upload-dropzone.tsx`
+- `apps/web/src/components/intake/status-chip.tsx`
+- `apps/web/src/app/interviews/new/page.tsx`
+- `apps/web/src/app/interviews/new/resume-section.tsx`
+- `apps/web/src/app/interviews/new/interview-setup-client.tsx`
 
-**Estimated scope:** Small (2 files + live verification)
+**Estimated scope:** Medium (small focused files)
 
 ---
 
-## Checkpoint: Module 2 (`web-auth-foundation`) Complete
-- [x] All tests, lint, format, typecheck, and build checks pass across `apps/agent`, `apps/api`, and `apps/web`
-- [x] Live full-stack Auth → JWT/JWKS → FastAPI → Postgres flow verified in browser
-- [x] Clean atomic commits on `main`
-- [x] Ready for Module 3 (`resume-jd-intake`)
+## Task 6b: Add Job Description 3-tab intake, Demo Quick-Fill presets & Generate Plan on `/interviews/new` (`apps/web`)
+
+**Description:** Complete `/interviews/new` by adding:
+- `src/app/interviews/new/jd-section.tsx`: 3 tabs (**Job URL**, **Upload PDF**, **Paste Text**) + existing-JD selector + delete + live `usePollingResource` polling + read-only extracted JD summary card:
+  - **Job URL tab:** React Hook Form + Zod immediately blocks `linkedin.com`, `*.linkedin.com`, and `lnkd.in` (including trailing-dot variants) with *"LinkedIn job links can't be extracted automatically — please copy-paste the job description text or upload a PDF instead."*
+  - **Upload PDF tab:** reuses `PdfUploadDropzone`.
+  - **Paste Text tab:** multiline textarea (`50..40,000` chars).
+- **Demo Quick-Fill Bar** in `interview-setup-client.tsx`: buttons for *Full-Stack + AI Engineer* and *Backend Software Engineer* calling `POST /api/demo/presets/{preset_id}`, invalidating resume & JD list caches, and auto-selecting both records.
+- **Target duration selector** (`15 / 20 / 30 min`) + **"Generate Interview Plan"** button (enabled once both Resume and JD are `ready`) calling `POST /api/interviews`, invalidating interviews list cache, and routing to `/interviews/[id]`.
+
+**Acceptance criteria:**
+- [ ] Pasting any LinkedIn URL in the Job URL tab immediately displays the clear validation message client-side without issuing an API call.
+- [ ] Clicking a Demo Preset populates both Resume and JD summary cards immediately and unlocks "Generate Interview Plan" (and repeated clicks do not create duplicates).
+- [ ] All 3 JD input modes (URL, PDF, Text) trigger `202` and poll cleanly until `ready` or `failed`.
+- [ ] `pnpm --filter web typecheck`, `lint`, and `build` pass cleanly.
+
+**Verification:**
+- [ ] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
+
+**Dependencies:** Task 6a
+
+**Files likely touched:**
+- `apps/web/src/app/interviews/new/jd-section.tsx`
+- `apps/web/src/app/interviews/new/interview-setup-client.tsx`
+
+**Estimated scope:** Small–Medium (2 files)
+
+---
+
+## Task 7: Build `/interviews/[id]` Plan Preview, update `/dashboard`, live E2E verification & docs
+
+**Description:** Build the server-guarded `/interviews/[id]` Interview Plan Preview page (`apps/web/src/app/interviews/[id]/page.tsx` + `interview-plan-client.tsx`) polling via `usePollingResource` while `queued`/`generating_plan`:
+- On `failed`, displays the safe error message and a **"Retry Plan Generation"** button that re-submits `POST /api/interviews` with the same `resume_id`, `job_description_id`, and `target_duration_min` (when both remain available).
+- On `ready`, renders the full `InterviewBrief`: candidate summary, role & company context, target duration, STT keyterm chips, ordered Topic Cards (category chip, target minutes, opening question preview, concepts to probe), and a disabled Module 4 CTA ("Start Live Voice Interview — Coming in Module 4").
+- Update `/dashboard` (`page.tsx` + `recent-interviews-card.tsx`) replacing the Module 2 "Coming soon" Resume & JD card with an active **"New Mock Interview"** CTA and live **Recent Interviews** list.
+- Run live full-stack browser E2E verification across Demo Preset, real Resume PDF upload, real JD URL (Firecrawl), LinkedIn URL client rejection, and Plan Preview.
+- Update `docs/code-map.md` and `README.md` with all Module 3 files, services, and run commands.
+
+**Acceptance criteria:**
+- [ ] `/interviews/[id]` polls cleanly while generating, handles `failed` with re-post retry, and displays the full structured `InterviewBrief` when `ready`.
+- [ ] `/dashboard` shows recent interviews with status chips and links cleanly to `/interviews/new` and `/interviews/[id]`.
+- [ ] Live browser E2E flow passes end-to-end with zero console or CORS errors.
+- [ ] `docs/code-map.md` and `README.md` reflect all Module 3 additions accurately.
+
+**Verification:**
+- [ ] Live browser E2E test against Postgres + Redis + `fake-gcs-server` + FastAPI + ARQ worker + Next.js
+- [ ] Full regression sweep:
+  - `uv run --package caliber-shared pytest packages/caliber-shared/tests -v`
+  - `uv run --package caliber-api pytest apps/api/tests -v`
+  - `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
+  - `uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+  - `uv run ruff check packages/caliber-shared apps/api apps/agent && uv run ruff format --check packages/caliber-shared apps/api apps/agent`
+  - `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
+
+**Dependencies:** Task 6b
+
+**Files likely touched:**
+- `apps/web/src/app/interviews/[id]/page.tsx`
+- `apps/web/src/app/interviews/[id]/interview-plan-client.tsx`
+- `apps/web/src/app/dashboard/page.tsx`
+- `apps/web/src/app/dashboard/recent-interviews-card.tsx`
+- `docs/code-map.md`
+- `README.md`
+
+**Estimated scope:** Medium (4 web files + 2 docs + live E2E verification)
+
+---
+
+## Checkpoint: Module 3 (`resume-jd-intake`) Complete
+- [ ] All 9 tasks reviewed, tested, and committed individually with user sign-off
+- [ ] Full regression sweep green across `caliber-shared`, `caliber-api`, `caliber-agent`, and `web`
+- [ ] Ready for Module 4 (`live-interview-room`)

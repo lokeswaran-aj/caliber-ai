@@ -72,6 +72,7 @@ uv run --package caliber-api alembic -c apps/api/alembic.ini check
 uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/
 
 # Web app typecheck, lint & production build
+# (Next.js build requires DATABASE_URL in .env or the environment; a placeholder URL works for CI)
 pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build
 
 # Voice agent fast offline tests (no network calls) + lint & format

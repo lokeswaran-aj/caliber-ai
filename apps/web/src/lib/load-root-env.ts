@@ -5,7 +5,7 @@ import path from "node:path";
  * Load shared variables from the repo-root `.env` without overriding variables
  * already defined in `process.env` (container env, `.env.local`, or shell).
  */
-export function loadRootEnv(): void {
+function loadRootEnv(): void {
   const cwd = process.cwd();
   const candidates = [
     path.resolve(cwd, ".env"),

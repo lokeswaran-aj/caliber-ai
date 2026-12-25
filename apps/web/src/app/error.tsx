@@ -8,10 +8,10 @@ import { useEffect } from "react";
 
 interface RootErrorProps {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }
 
-export default function RootError({ error, reset }: RootErrorProps) {
+export default function RootError({ error, retry }: RootErrorProps) {
   useEffect(() => {
     console.error("Unhandled route error:", error);
   }, [error]);
@@ -46,7 +46,7 @@ export default function RootError({ error, reset }: RootErrorProps) {
             </Alert>
 
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant="primary" onPress={reset}>
+              <Button variant="primary" onPress={retry}>
                 Try again
               </Button>
               <Link

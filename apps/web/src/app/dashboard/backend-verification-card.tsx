@@ -1,7 +1,7 @@
 "use client";
 
 import { fetchCurrentUser, getApiErrorMessage } from "@/lib/api-client";
-import { Alert, Button, Card, Chip, Skeleton } from "@heroui/react";
+import { Alert, Button, Card, Chip, Skeleton, Spinner } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 
 export function BackendVerificationCard() {
@@ -9,8 +9,6 @@ export function BackendVerificationCard() {
     queryKey: ["current-user"],
     queryFn: ({ signal }) => fetchCurrentUser(signal),
   });
-
-  const isLoading = isPending || isFetching;
 
   return (
     <Card className="lg:col-span-7">
@@ -21,7 +19,7 @@ export function BackendVerificationCard() {
             Live account verification with the Caliber AI service
           </Card.Description>
         </div>
-        {isLoading ? (
+        {isPending ? (
           <Chip color="default" variant="soft" size="sm">
             Checking
           </Chip>
@@ -37,7 +35,7 @@ export function BackendVerificationCard() {
       </Card.Header>
 
       <Card.Content>
-        {isLoading ? (
+        {isPending ? (
           <div
             className="space-y-3 py-1"
             role="status"
@@ -84,10 +82,21 @@ export function BackendVerificationCard() {
         <Button
           size="sm"
           variant="secondary"
-          isDisabled={isLoading}
+          isPending={isFetching}
           onPress={() => void refetch()}
         >
-          {isError ? "Try again" : "Refresh status"}
+          {({ isPending: pending }) => (
+            <>
+              {pending ? <Spinner color="current" size="sm" /> : null}
+              {pending
+                ? isError
+                  ? "Retrying..."
+                  : "Refreshing..."
+                : isError
+                  ? "Try again"
+                  : "Refresh status"}
+            </>
+          )}
         </Button>
       </Card.Footer>
     </Card>

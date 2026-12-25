@@ -87,7 +87,6 @@ export function SignInForm() {
         render={({ field, fieldState }) => (
           <TextField
             isRequired
-            isDisabled={isPending}
             isInvalid={fieldState.invalid}
             name={field.name}
             type="email"
@@ -115,7 +114,6 @@ export function SignInForm() {
         render={({ field, fieldState }) => (
           <TextField
             isRequired
-            isDisabled={isPending}
             isInvalid={fieldState.invalid}
             name={field.name}
             type="password"

@@ -32,7 +32,6 @@ def alembic_include_name(
     parent_names: MutableMapping[str, str | None],
 ) -> bool:
     """Exclude Better Auth-owned database tables during Alembic reflection."""
-    del parent_names
     return type_ != "table" or name not in BETTER_AUTH_TABLES
 
 
@@ -44,7 +43,6 @@ def alembic_include_object(
     compare_to: SchemaItem | None,
 ) -> bool:
     """Exclude Better Auth tables (both reflected and metadata FK stubs) from autogenerate."""
-    del obj, reflected, compare_to
     return type_ != "table" or name not in BETTER_AUTH_TABLES
 
 

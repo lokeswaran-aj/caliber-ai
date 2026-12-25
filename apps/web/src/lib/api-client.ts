@@ -7,6 +7,12 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const CONNECTION_ERROR_MESSAGE =
+  "Could not connect to the service. Please try again in a moment.";
+const SESSION_EXPIRED_MESSAGE =
+  "Your session has expired. Please sign in again.";
+
 export interface MeResponse {
   user_id: string;
   email: string | null;
@@ -15,9 +21,7 @@ export interface MeResponse {
 
 interface ApiErrorPayload {
   error?: {
-    code?: string;
     message?: string;
-    details?: unknown;
   };
 }
 
@@ -30,17 +34,42 @@ export class TokenUnavailableError extends Error {
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10_000,
+  timeout: REQUEST_TIMEOUT_MS,
+  allowAbsoluteUrls: false,
   headers: {
     Accept: "application/json",
   },
 });
 
 apiClient.interceptors.request.use(async (config) => {
-  const { data, error } = await authClient.token();
+  const signal =
+    config.signal instanceof AbortSignal ? config.signal : undefined;
+
+  let result: Awaited<ReturnType<typeof authClient.token>>;
+  try {
+    result = await authClient.token({
+      fetchOptions: {
+        timeout: REQUEST_TIMEOUT_MS,
+        signal,
+      },
+    });
+  } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
+    throw new TokenUnavailableError(CONNECTION_ERROR_MESSAGE);
+  }
+
+  const { data, error } = result;
   if (error || !data?.token) {
+    if (error?.status === 401) {
+      throw new TokenUnavailableError(SESSION_EXPIRED_MESSAGE);
+    }
+    if (!error?.status || error.status === 408) {
+      throw new TokenUnavailableError(CONNECTION_ERROR_MESSAGE);
+    }
     throw new TokenUnavailableError(
-      error?.message ?? "Unable to obtain an authentication token.",
+      error.message ?? "Unable to obtain an authentication token.",
     );
   }
 
@@ -59,7 +88,7 @@ export function getApiErrorMessage(error: unknown): string {
       return serverMessage;
     }
     if (!error.response) {
-      return "Could not connect to the service. Please try again in a moment.";
+      return CONNECTION_ERROR_MESSAGE;
     }
     return `Request failed with status ${error.response.status}.`;
   }

@@ -16,7 +16,15 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 logger = logging.getLogger("caliber_api")
 
 
+_CANONICAL_HTTP_CODES: dict[int, str] = {
+    413: "CONTENT_TOO_LARGE",
+    422: "UNPROCESSABLE_CONTENT",
+}
+
+
 def _http_error_code(status_code: int) -> str:
+    if status_code in _CANONICAL_HTTP_CODES:
+        return _CANONICAL_HTTP_CODES[status_code]
     try:
         return HTTPStatus(status_code).name
     except ValueError:

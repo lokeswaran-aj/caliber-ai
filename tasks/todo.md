@@ -97,7 +97,7 @@
 
 ## Task 3: Add Better Auth `EdDSA` JWKS verifier & protected `GET /api/me`
 
-**Description:** Install `pyjwt[crypto]` via `uv add --package caliber-api "pyjwt[crypto]"`, implement `apps/api/src/caliber_api/auth.py` with a sync `def get_current_user` dependency (so FastAPI executes blocking `PyJWKClient` fetches in its threadpool, with `timeout=5`, `lifespan=300`, no `cache_keys=True`, `algorithms=["EdDSA"]`, `options={"require": ["exp", "iss", "aud", "sub"]}`, mapping `PyJWKClientConnectionError` → `503` and `PyJWTError` → `401`), expose `GET /api/me` in `routes/me.py`, and add thorough Ed25519 tests in `test_auth.py`.
+**Description:** Install `pyjwt[crypto]` via `uv add --package caliber-api "pyjwt[crypto]"`, implement `apps/api/src/caliber_api/auth.py` with a sync `def get_current_user` dependency (so FastAPI executes blocking `PyJWKClient` fetches in its threadpool, with `timeout=5`, `lifespan=300`, no `cache_keys=True`, `algorithms=["EdDSA"]`, `options={"require": ["exp", "iss", "aud", "sub"]}`, mapping `(PyJWKClientConnectionError, PyJWKSetError, json.JSONDecodeError)` → `503` and `PyJWTError` → `401`), expose `GET /api/me` in `routes/me.py`, and add thorough Ed25519 tests in `test_auth.py`.
 
 **Acceptance criteria:**
 - [x] `get_current_user` is a plain `def` using `PyJWKClient(timeout=5, lifespan=300)` without `cache_keys=True`.
@@ -189,7 +189,8 @@
 - `apps/web/src/app/sign-in/page.tsx`
 - `apps/web/src/app/sign-up/page.tsx`
 - `apps/web/src/app/dashboard/page.tsx`
-- `apps/web/src/app/dashboard/dashboard-client.tsx`
+- `apps/web/src/app/dashboard/sign-out-button.tsx`
+- `apps/web/src/app/dashboard/backend-verification-card.tsx`
 
 **Estimated scope:** Medium (6 files)
 

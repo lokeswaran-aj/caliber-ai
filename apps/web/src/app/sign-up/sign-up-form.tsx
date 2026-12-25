@@ -97,7 +97,6 @@ export function SignUpForm() {
         render={({ field, fieldState }) => (
           <TextField
             isRequired
-            isDisabled={isPending}
             isInvalid={fieldState.invalid}
             name={field.name}
             value={field.value}
@@ -124,7 +123,6 @@ export function SignUpForm() {
         render={({ field, fieldState }) => (
           <TextField
             isRequired
-            isDisabled={isPending}
             isInvalid={fieldState.invalid}
             name={field.name}
             type="email"
@@ -152,7 +150,6 @@ export function SignUpForm() {
         render={({ field, fieldState }) => (
           <TextField
             isRequired
-            isDisabled={isPending}
             isInvalid={fieldState.invalid}
             name={field.name}
             type="password"

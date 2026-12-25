@@ -26,7 +26,7 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification co
 
 ### Phase 2: FastAPI Backend, Database & JWKS Verification (`apps/api`)
 - [x] Task 2a: Bootstrap `apps/api` package in `uv` workspace (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`), `config.py`, `db.py`, CORS-safe `errors.py`, `GET /health`, and `test_health.py`
-- [ ] Task 2b: Add `alembic` (sync template, `script_location = %(here)s/alembic`), `BETTER_AUTH_TABLES` `include_name` + `include_object` guards in `db.py`, initial empty baseline migration, and `test_alembic.py`
+- [x] Task 2b: Add `alembic` (sync template, `script_location = %(here)s/alembic`), `BETTER_AUTH_TABLES` `include_name` + `include_object` guards in `db.py`, initial empty baseline migration, and `test_alembic.py`
 - [ ] Task 3: Add `pyjwt[crypto]`, Better Auth `EdDSA` JWKS verifier (`auth.py`), protected `GET /api/me`, and full Ed25519 token tests (`test_auth.py`)
 
 ### Checkpoint: Backend Foundation Verified

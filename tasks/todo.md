@@ -70,15 +70,15 @@
 **Description:** Add `alembic` via `uv add --package caliber-api alembic`, define `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` in `caliber_api/db.py`, configure `apps/api/alembic.ini` (`script_location = %(here)s/alembic`) and sync `apps/api/alembic/env.py` (passing `settings.sqlalchemy_database_url` directly to `create_engine`, never through `.ini`), create an empty initial baseline migration, apply it to Docker Postgres, and add `test_alembic.py`.
 
 **Acceptance criteria:**
-- [ ] `caliber_api/db.py` exports `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` excluding `user`, `session`, `account`, `verification`, and `jwks` while permitting app tables.
-- [ ] `apps/api/alembic/env.py` imports both filters from `caliber_api.db`, registers both `include_name` and `include_object`, and reads the URL directly from `get_settings().sqlalchemy_database_url`.
-- [ ] `alembic -c apps/api/alembic.ini upgrade head` and `alembic -c apps/api/alembic.ini check` succeed against local Docker Postgres with zero domain tables created.
-- [ ] `test_alembic.py` imports and tests both `alembic_include_name` and `alembic_include_object` cleanly without invoking Alembic runtime globals.
+- [x] `caliber_api/db.py` exports `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` excluding `user`, `session`, `account`, `verification`, and `jwks` while permitting app tables.
+- [x] `apps/api/alembic/env.py` imports both filters from `caliber_api.db`, registers both `include_name` and `include_object`, and reads the URL directly from `get_settings().sqlalchemy_database_url`.
+- [x] `alembic -c apps/api/alembic.ini upgrade head` and `alembic -c apps/api/alembic.ini check` succeed against local Docker Postgres with zero domain tables created.
+- [x] `test_alembic.py` imports and tests both `alembic_include_name` and `alembic_include_object` cleanly without invoking Alembic runtime globals.
 
 **Verification:**
-- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
-- [ ] `uv run --package caliber-api pytest apps/api/tests/test_alembic.py -v`
-- [ ] `uv run --package caliber-api ruff check apps/api/`
+- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+- [x] `uv run --package caliber-api pytest apps/api/tests/test_alembic.py -v`
+- [x] `uv run --package caliber-api ruff check apps/api/`
 
 **Dependencies:** Task 2a
 

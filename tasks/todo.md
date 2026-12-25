@@ -207,13 +207,13 @@
 **Description:** Start Docker Postgres, FastAPI (`uv run --directory apps/api fastapi dev`), and Next.js (`pnpm --filter web dev`) together and verify the complete user flow live in a real browser (unauthenticated redirect, Sign Up, `/dashboard` live `GET http://localhost:8000/api/me` `200 OK` with zero CORS/console errors, Sign Out, redirect, Sign In). Update `docs/code-map.md` and `README.md` with all new files and local run commands.
 
 **Acceptance criteria:**
-- [ ] Live `GET http://localhost:8000/health` returns `200 {"status": "ok", "database": "ok"}`.
-- [ ] Live browser flow completes Sign Up → `/dashboard` (displaying live FastAPI-verified user ID & email from `/api/me`) → Sign Out → `/dashboard` redirect to `/sign-in` → Sign In, with zero console errors or CORS failures.
-- [ ] `docs/code-map.md` documents every new file in `apps/api`, `apps/web`, and root config; `README.md` documents how to start Postgres, API, and Web locally.
+- [x] Live `GET http://localhost:8000/health` returns `200 {"status": "ok", "database": "ok"}`.
+- [x] Live browser flow completes Sign Up → `/dashboard` (displaying live FastAPI-verified user ID & email from `/api/me`) → Sign Out → `/dashboard` redirect to `/sign-in` → Sign In, with zero console errors or CORS failures.
+- [x] `docs/code-map.md` documents every new file in `apps/api`, `apps/web`, and root config; `README.md` documents how to start Postgres, API, and Web locally.
 
 **Verification:**
-- [ ] Live browser & HTTP verification against running `:3000` and `:8000` servers
-- [ ] Final regression sweep: `apps/api` pytest + ruff, `apps/agent` offline pytest + ruff, `apps/web` typecheck + lint + build
+- [x] Live browser & HTTP verification against running `:3000` and `:8000` servers
+- [x] Final regression sweep: `apps/api` pytest + ruff, `apps/agent` offline pytest + ruff, `apps/web` typecheck + lint + build
 
 **Dependencies:** Task 5
 
@@ -226,7 +226,7 @@
 ---
 
 ## Checkpoint: Module 2 (`web-auth-foundation`) Complete
-- [ ] All tests, lint, format, typecheck, and build checks pass across `apps/agent`, `apps/api`, and `apps/web`
-- [ ] Live full-stack Auth → JWT/JWKS → FastAPI → Postgres flow verified in browser
-- [ ] Clean atomic commits on `main`
-- [ ] Ready for Module 3 (`resume-jd-intake`)
+- [x] All tests, lint, format, typecheck, and build checks pass across `apps/agent`, `apps/api`, and `apps/web`
+- [x] Live full-stack Auth → JWT/JWKS → FastAPI → Postgres flow verified in browser
+- [x] Clean atomic commits on `main`
+- [x] Ready for Module 3 (`resume-jd-intake`)

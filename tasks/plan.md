@@ -42,12 +42,12 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification co
 - [x] Better Auth 5 tables + `alembic_version` exist in Postgres with zero Alembic autogenerate drift
 
 ### Phase 4: Live End-to-End Verification & Docs
-- [ ] Task 6: Run live full-stack browser verification (`Sign Up → /dashboard → FastAPI /api/me 200 OK → Sign Out → redirect → Sign In`) and update `docs/code-map.md` & `README.md`
+- [x] Task 6: Run live full-stack browser verification (`Sign Up → /dashboard → FastAPI /api/me 200 OK → Sign Out → redirect → Sign In`) and update `docs/code-map.md` & `README.md`
 
 ### Checkpoint: Module 2 (`web-auth-foundation`) Complete
-- [ ] All API tests, Agent offline tests, lint/format checks, and Next.js build pass
-- [ ] Live browser E2E flow verified with zero console or CORS errors
-- [ ] Clean atomic commits ready for review/push
+- [x] All API tests, Agent offline tests, lint/format checks, and Next.js build pass
+- [x] Live browser E2E flow verified with zero console or CORS errors
+- [x] Clean atomic commits ready for review/push
 
 ## Risks and Mitigations
 

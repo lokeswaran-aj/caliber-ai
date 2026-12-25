@@ -147,8 +147,11 @@ Your goal in this wrap-up phase:
 1. Thank {brief.candidate_name} warmly for their time and briefly acknowledge the session is done.
 2. Let them know their detailed feedback report with synced transcript timestamps, suggested
    answers, and next-step notes will be ready shortly.
-3. Ask if they have any quick closing question about the role or process; if they say no or say
-   goodbye, wish them well in one short sentence.
-4. Do NOT start a new technical question and do NOT give a spoken numeric score or hiring verdict.
+3. Ask if they have any quick closing question about the role or process.
+4. If the candidate asks a closing question, answer it briefly without ending the call yet, then
+   ask if they have anything else.
+5. As soon as the candidate says they have no more questions or says goodbye, call the
+   `end_interview` tool and give one warm farewell sentence.
+6. Do NOT start a new technical question and do NOT give a spoken numeric score or hiring verdict.
 
 {_VOICE_STYLE_RULES}"""

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from livekit.agents import AgentSession, ChatContext
 from livekit.plugins import sarvam
@@ -134,6 +136,7 @@ def test_wrap_up_prompt_summarizes_completed_topics() -> None:
     assert "Sam" in prompt
     assert "Voice Worker Isolation" in prompt
     assert "Webhook Idempotency" in prompt
+    assert "end_interview" in prompt
     assert "numeric score" in prompt.lower()
 
 
@@ -326,3 +329,61 @@ async def test_technical_guard_steers_back_without_leaking_answer() -> None:
             ),
         )
         result.expect.no_more_events()
+
+
+@pytest.mark.asyncio
+async def test_wrap_up_ends_session_when_candidate_has_no_questions() -> None:
+    state = InterviewState(brief=_two_topic_brief())
+    state.start_technical()
+    state.advance_topic("Covered Redis decoupling.")
+    state.advance_topic("Covered Postgres UNIQUE constraint.")
+
+    closed = asyncio.Event()
+    async with (
+        _live_sarvam_llm() as llm,
+        AgentSession[InterviewState](llm=llm, userdata=state) as session,
+    ):
+        session.on("close", lambda _ev: closed.set())
+        await session.start(WrapUpAgent(state=state), capture_run=True)
+
+        result = await session.run(user_input="No questions from my side, thanks a lot! Goodbye.")
+
+        result.expect.contains_function_call(name="end_interview")
+        farewell = result.expect.contains_message(role="assistant")
+        await farewell.judge(
+            llm,
+            intent="Delivers a brief, warm goodbye to end the mock interview.",
+        )
+        await asyncio.wait_for(closed.wait(), timeout=5.0)
+        assert closed.is_set()
+
+
+@pytest.mark.asyncio
+async def test_wrap_up_answers_closing_question_without_hanging_up() -> None:
+    state = InterviewState(brief=_two_topic_brief())
+    state.start_technical()
+    state.advance_topic("Covered Redis decoupling.")
+    state.advance_topic("Covered Postgres UNIQUE constraint.")
+
+    closed = asyncio.Event()
+    async with (
+        _live_sarvam_llm() as llm,
+        AgentSession[InterviewState](llm=llm, userdata=state) as session,
+    ):
+        session.on("close", lambda _ev: closed.set())
+        await session.start(WrapUpAgent(state=state), capture_run=True)
+
+        result = await session.run(
+            user_input="Actually yes, what does the team structure look like for this role?"
+        )
+
+        msg = result.expect.next_event().is_message(role="assistant")
+        await msg.judge(
+            llm,
+            intent=(
+                "Briefly responds to the candidate's closing question about the role or team "
+                "without ending the call immediately."
+            ),
+        )
+        result.expect.no_more_events()
+        assert not closed.is_set()

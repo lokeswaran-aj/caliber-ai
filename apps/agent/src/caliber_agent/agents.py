@@ -101,7 +101,7 @@ class TechnicalInterviewerAgent(Agent):
 
 
 class WrapUpAgent(Agent):
-    """Phase 3: Warm closing with zero new technical probing and zero spoken scores."""
+    """Phase 3: Warm closing with graceful session shutdown via end_interview."""
 
     def __init__(self, state: InterviewState, chat_ctx: ChatContext | None = None) -> None:
         super().__init__(
@@ -117,3 +117,14 @@ class WrapUpAgent(Agent):
                 "shortly, and ask if they have any quick closing question."
             )
         )
+
+    @function_tool()
+    async def end_interview(self, context: RunContext[InterviewState]) -> str:
+        """Gracefully end the interview call once the candidate has no more questions or says bye.
+
+        Do NOT call this if the candidate just asked a closing question — answer briefly first,
+        and only call end_interview once they are ready to finish.
+        """
+        context.disallow_interruptions()
+        self.session.shutdown(drain=True)
+        return "Interview session will close after your brief final goodbye."

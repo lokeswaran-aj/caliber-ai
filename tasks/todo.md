@@ -7,15 +7,15 @@
 **Description:** Set up the root Python `uv` workspace (`pyproject.toml`, `.gitignore`, `.env.example`) and minimal `apps/agent` package, install the latest stable dependencies via `uv add` (never hand-pinning versions), and verify resolved versions and Sarvam plugin imports in Python.
 
 **Acceptance criteria:**
-- [ ] `.gitignore` excludes `.env`, `.venv/`, `.local_runs/`, `.local_fixtures/`, `__pycache__/`, `node_modules/`, `.next/`.
-- [ ] `.env.example` documents `SARVAM_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `SARVAM_TTS_SPEAKER`, and optional `INTERVIEW_FIXTURE_PATH`.
-- [ ] Root `pyproject.toml` configures a `uv` workspace with `members = ["apps/agent"]` plus `ruff` and `pytest` settings.
-- [ ] Dependencies added via `uv add`: `livekit-agents[sarvam]`, `python-dotenv`, `pydantic-settings`, and dev deps `pytest`, `pytest-asyncio`, `ruff`.
-- [ ] Runtime Python check confirms resolved versions and clean imports of `livekit.agents` and `livekit.plugins.sarvam` (`STTRealtime`, `LLM`, `TTS`).
+- [x] `.gitignore` excludes `.env`, `.venv/`, `.local_runs/`, `.local_fixtures/`, `__pycache__/`, `node_modules/`, `.next/`.
+- [x] `.env.example` documents `SARVAM_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `SARVAM_TTS_SPEAKER`, and optional `INTERVIEW_FIXTURE_PATH`.
+- [x] Root `pyproject.toml` configures a `uv` workspace with `members = ["apps/agent"]` plus `ruff` and `pytest` settings.
+- [x] Dependencies added via `uv add`: `livekit-agents[sarvam]`, `python-dotenv`, `pydantic-settings`, and dev deps `pytest`, `pytest-asyncio`, `ruff`.
+- [x] Runtime Python check confirms resolved versions and clean imports of `livekit.agents` and `livekit.plugins.sarvam` (`STTRealtime`, `LLM`, `TTS`).
 
 **Verification:**
-- [ ] Runtime import & version check via `uv run --package caliber-agent python -c ...`
-- [ ] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [x] Runtime import & version check via `uv run --package caliber-agent python -c ...`
+- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
 
 **Dependencies:** None
 

@@ -1,0 +1,26 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Local personal fixtures (PII) & session audio/transcript exports
+.local_fixtures/
+.local_runs/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Node / Next.js (future web app)
+node_modules/
+.next/
+.turbo/
+
+# OS
+.DS_Store

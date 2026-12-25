@@ -20,7 +20,7 @@ Build Caliber AI's core real-time English voice technical interviewer in `apps/a
 See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification steps, and file lists.
 
 ### Phase 1: Workspace Bootstrap
-- [ ] Task 1: Bootstrap root `uv` workspace, `.gitignore`, `.env.example`, and `apps/agent` package with latest stable dependencies via `uv add`
+- [x] Task 1: Bootstrap root `uv` workspace, `.gitignore`, `.env.example`, and `apps/agent` package with latest stable dependencies via `uv add`
 
 ### Phase 2: Agent State, Fixtures, and Prompting (The Core Craft)
 - [ ] Task 2: Add `apps/agent` config, lightweight `InterviewBrief` model, PII-free public fixture + gitignored `.local_fixtures/brief.json` (from your real Resume + JD), and code-owned `InterviewState` with unit tests

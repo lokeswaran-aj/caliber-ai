@@ -35,11 +35,11 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification co
 
 ### Phase 3: Next.js Web App, HeroUI v3 & Better Auth (`apps/web`)
 - [x] Task 4: Scaffold `apps/web` (Next.js App Router, Tailwind v4, HeroUI v3, `typecheck` script), wire `load-root-env.ts` + Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()`, `-D auth` CLI), run Better Auth DB migrate + `alembic check`, and prove real `/api/auth/token` → FastAPI `/api/me` `200 OK` round-trip via curl
-- [ ] Task 5: Build Auth & Dashboard UI (`/`, `/sign-in`, `/sign-up`, `api-client.ts`, server-guarded `/dashboard` calling FastAPI `GET /api/me` via Better Auth JWT, Sign Out)
+- [x] Task 5: Build Auth & Dashboard UI (`/`, `/sign-in`, `/sign-up`, `api-client.ts`, server-guarded `/dashboard` calling FastAPI `GET /api/me` via Better Auth JWT, Sign Out)
 
 ### Checkpoint: Full-Stack Static & Build Checks
-- [ ] `pnpm --filter web typecheck`, `lint`, and `build` pass with zero errors
-- [ ] Better Auth 5 tables + `alembic_version` exist in Postgres with zero Alembic autogenerate drift
+- [x] `pnpm --filter web typecheck`, `lint`, and `build` pass with zero errors
+- [x] Better Auth 5 tables + `alembic_version` exist in Postgres with zero Alembic autogenerate drift
 
 ### Phase 4: Live End-to-End Verification & Docs
 - [ ] Task 6: Run live full-stack browser verification (`Sign Up → /dashboard → FastAPI /api/me 200 OK → Sign Out → redirect → Sign In`) and update `docs/code-map.md` & `README.md`

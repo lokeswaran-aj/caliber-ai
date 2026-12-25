@@ -20,8 +20,8 @@ export function loadRootEnv(): void {
   ];
 
   for (const envPath of candidates) {
-    if (existsSync(envPath)) {
-      process.loadEnvFile(envPath);
+    if (existsSync(/* turbopackIgnore: true */ envPath)) {
+      process.loadEnvFile(/* turbopackIgnore: true */ envPath);
       return;
     }
   }

@@ -173,14 +173,14 @@
 **Description:** Build a clean, cohesive Caliber AI UI using HeroUI v3 components (verified against HeroUI v3 MCP component docs) and `next/link` for client navigation: a crisp landing page (`/`), email + password `/sign-in` and `/sign-up` pages with validation and clear error feedback, a typed `src/lib/api-client.ts` that fetches a Better Auth JWT via `authClient.token()` and attaches `Authorization: Bearer`, and a Server Component-guarded `/dashboard` (`auth.api.getSession({ headers: await headers() })` → `redirect("/sign-in")`) that verifies live identity against FastAPI `GET /api/me` and supports Sign Out.
 
 **Acceptance criteria:**
-- [ ] `dashboard/page.tsx` enforces authentication on the server via `auth.api.getSession({ headers: await headers() })` and redirects unauthenticated visitors to `/sign-in`; `/sign-in` and `/sign-up` redirect authenticated visitors to `/dashboard`.
-- [ ] `/sign-up` creates a real account in Postgres and redirects to `/dashboard`; `/sign-in` authenticates an existing account and redirects to `/dashboard`.
-- [ ] `src/lib/api-client.ts` obtains a Better Auth JWT via `authClient.token()` and sends `Authorization: Bearer` to `${NEXT_PUBLIC_API_URL}/api/me`.
-- [ ] `/dashboard` renders account details, live FastAPI `/api/me` verification status, and a working Sign Out button.
-- [ ] `pnpm --filter web typecheck`, `lint`, and `build` all pass cleanly.
+- [x] `dashboard/page.tsx` enforces authentication on the server via `auth.api.getSession({ headers: await headers() })` and redirects unauthenticated visitors to `/sign-in`; `/sign-in` and `/sign-up` redirect authenticated visitors to `/dashboard`.
+- [x] `/sign-up` creates a real account in Postgres and redirects to `/dashboard`; `/sign-in` authenticates an existing account and redirects to `/dashboard`.
+- [x] `src/lib/api-client.ts` obtains a Better Auth JWT via `authClient.token()` and sends `Authorization: Bearer` to `${NEXT_PUBLIC_API_URL}/api/me`.
+- [x] `/dashboard` renders account details, live FastAPI `/api/me` verification status, and a working Sign Out button.
+- [x] `pnpm --filter web typecheck`, `lint`, and `build` all pass cleanly.
 
 **Verification:**
-- [ ] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
+- [x] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
 
 **Dependencies:** Task 4
 
@@ -197,8 +197,8 @@
 ---
 
 ## Checkpoint: Full-Stack Static & Build Checks
-- [ ] `pnpm --filter web typecheck`, `lint`, and `build` pass
-- [ ] `apps/api` tests & lint pass; `apps/agent` offline tests pass
+- [x] `pnpm --filter web typecheck`, `lint`, and `build` pass
+- [x] `apps/api` tests & lint pass; `apps/agent` offline tests pass
 
 ---
 

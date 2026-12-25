@@ -4,14 +4,18 @@ import { StatusChip } from "@/components/intake/status-chip";
 import { getApiErrorMessage } from "@/lib/api-client";
 import {
   createInterview,
+  getJobDescription,
+  getListPollInterval,
+  getResume,
   intakeQueryKeys,
   listJobDescriptions,
   listResumes,
+  resolveEffectiveSelectionId,
 } from "@/lib/intake-api";
 import { Alert, Button, Card, Spinner } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { DemoPresetBar } from "./demo-preset-bar";
 import { JdSection } from "./jd-section";
 import { ResumeSection } from "./resume-section";
@@ -21,6 +25,7 @@ const DURATION_OPTIONS = [15, 20, 30] as const;
 export function InterviewSetupClient() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const [selectedResumeId, setSelectedResumeId] = useState<string | null>(null);
   const [selectedJdId, setSelectedJdId] = useState<string | null>(null);
@@ -31,26 +36,50 @@ export function InterviewSetupClient() {
   const resumesQuery = useQuery({
     queryKey: intakeQueryKeys.resumes(),
     queryFn: ({ signal }) => listResumes(signal),
+    refetchInterval: getListPollInterval,
   });
   const jdsQuery = useQuery({
     queryKey: intakeQueryKeys.jobDescriptions(),
     queryFn: ({ signal }) => listJobDescriptions(signal),
+    refetchInterval: getListPollInterval,
   });
 
   const resumes = resumesQuery.data ?? [];
   const jds = jdsQuery.data ?? [];
 
+  // Shared selection rule: never fall back to items[0] when an explicit ID was chosen.
+  const effectiveResumeId = resolveEffectiveSelectionId(
+    selectedResumeId,
+    resumes,
+  );
+  const effectiveJdId = resolveEffectiveSelectionId(selectedJdId, jds);
+
+  // Subscribe to the active detail queries (shared with ResumeSection / JdSection) so Step 3
+  // always sees the exact freshly-uploaded status even before the list query refreshes.
+  const resumeDetailQuery = useQuery({
+    queryKey: effectiveResumeId
+      ? intakeQueryKeys.resume(effectiveResumeId)
+      : ["resumes", "none"],
+    queryFn: ({ signal }) => getResume(effectiveResumeId!, signal),
+    enabled: Boolean(effectiveResumeId),
+  });
+  const jdDetailQuery = useQuery({
+    queryKey: effectiveJdId
+      ? intakeQueryKeys.jobDescription(effectiveJdId)
+      : ["job-descriptions", "none"],
+    queryFn: ({ signal }) => getJobDescription(effectiveJdId!, signal),
+    enabled: Boolean(effectiveJdId),
+  });
+
   const effectiveResume =
-    (selectedResumeId
-      ? resumes.find((r) => r.id === selectedResumeId)
-      : undefined) ??
-    resumes[0] ??
-    null;
+    resumeDetailQuery.data ??
+    (effectiveResumeId
+      ? resumes.find((r) => r.id === effectiveResumeId) ?? null
+      : null);
 
   const effectiveJd =
-    (selectedJdId ? jds.find((j) => j.id === selectedJdId) : undefined) ??
-    jds[0] ??
-    null;
+    jdDetailQuery.data ??
+    (effectiveJdId ? jds.find((j) => j.id === effectiveJdId) ?? null : null);
 
   const isResumeReady = effectiveResume?.status === "ready";
   const isJdReady = effectiveJd?.status === "ready";
@@ -82,8 +111,30 @@ export function InterviewSetupClient() {
     },
   });
 
+  const handleDurationKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % DURATION_OPTIONS.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex =
+        (index - 1 + DURATION_OPTIONS.length) % DURATION_OPTIONS.length;
+    }
+    if (nextIndex !== null) {
+      event.preventDefault();
+      setTargetDurationMin(DURATION_OPTIONS[nextIndex]);
+      radioRefs.current[nextIndex]?.focus();
+    }
+  };
+
   return (
-    <div className="space-y-6">
+    <section aria-labelledby="setup-steps-heading" className="space-y-6">
+      <h2 id="setup-steps-heading" className="sr-only">
+        Interview Setup Steps
+      </h2>
+
       <DemoPresetBar
         onApplied={(result) => {
           setGenerateError(null);
@@ -127,7 +178,9 @@ export function InterviewSetupClient() {
                     ? (effectiveResume.candidate_name ??
                       effectiveResume.original_filename ??
                       "Uploaded Resume")
-                    : "None selected"}
+                    : effectiveResumeId
+                      ? "Loading selected resume..."
+                      : "None selected"}
                 </p>
               </div>
               {effectiveResume ? (
@@ -147,7 +200,9 @@ export function InterviewSetupClient() {
                         .join(" — ") ||
                       effectiveJd.original_filename ||
                       "Job Description")
-                    : "None selected"}
+                    : effectiveJdId
+                      ? "Loading selected job description..."
+                      : "None selected"}
                 </p>
               </div>
               {effectiveJd ? (
@@ -165,15 +220,20 @@ export function InterviewSetupClient() {
               aria-label="Target interview duration"
               className="flex flex-wrap gap-2"
             >
-              {DURATION_OPTIONS.map((minutes) => {
+              {DURATION_OPTIONS.map((minutes, index) => {
                 const isActive = targetDurationMin === minutes;
                 return (
                   <button
                     key={minutes}
+                    ref={(el) => {
+                      radioRefs.current[index] = el;
+                    }}
                     type="button"
                     role="radio"
                     aria-checked={isActive}
+                    tabIndex={isActive ? 0 : -1}
                     onClick={() => setTargetDurationMin(minutes)}
+                    onKeyDown={(e) => handleDurationKeyDown(e, index)}
                     className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       isActive
                         ? "border-accent bg-accent text-accent-foreground"
@@ -224,6 +284,6 @@ export function InterviewSetupClient() {
           </Button>
         </Card.Footer>
       </Card>
-    </div>
+    </section>
   );
 }

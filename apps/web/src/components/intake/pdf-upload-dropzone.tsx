@@ -47,6 +47,8 @@ export function PdfUploadDropzone({
   const [hasConsent, setHasConsent] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
+  const isLocked = disabled || isUploading;
+
   const pickFile = (file: File | null) => {
     if (!file) {
       return;
@@ -69,7 +71,7 @@ export function PdfUploadDropzone({
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    if (!disabled && !isUploading) {
+    if (!isLocked) {
       setIsDragging(true);
     }
   };
@@ -82,14 +84,14 @@ export function PdfUploadDropzone({
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
-    if (disabled || isUploading) {
+    if (isLocked) {
       return;
     }
     pickFile(event.dataTransfer.files?.[0] ?? null);
   };
 
   const handleUploadClick = async () => {
-    if (!selectedFile || !hasConsent || isUploading || disabled) {
+    if (!selectedFile || !hasConsent || isLocked) {
       return;
     }
     try {
@@ -102,45 +104,29 @@ export function PdfUploadDropzone({
   };
 
   const activeError = clientError ?? errorMessage ?? null;
-  const canSubmit = Boolean(selectedFile) && hasConsent && !isUploading && !disabled;
+  const canSubmit = Boolean(selectedFile) && hasConsent && !isLocked;
 
   return (
     <div className="space-y-4">
       <div
-        role="button"
-        tabIndex={disabled || isUploading ? -1 : 0}
-        aria-label={label}
-        onClick={() => {
-          if (!disabled && !isUploading) {
-            fileInputRef.current?.click();
-          }
-        }}
-        onKeyDown={(event) => {
-          if (
-            (event.key === "Enter" || event.key === " ") &&
-            !disabled &&
-            !isUploading
-          ) {
-            event.preventDefault();
-            fileInputRef.current?.click();
-          }
-        }}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-7 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-7 text-center transition-colors ${
           isDragging
             ? "border-accent bg-accent/5"
-            : "border-separator bg-surface-secondary/50 hover:border-muted"
-        } ${disabled || isUploading ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+            : "border-separator bg-surface-secondary/50"
+        } ${isLocked ? "opacity-60" : ""}`}
       >
         <input
           ref={fileInputRef}
           id={inputId}
           type="file"
           accept=".pdf,application/pdf"
+          aria-label={label}
+          tabIndex={-1}
           className="sr-only"
-          disabled={disabled || isUploading}
+          disabled={isLocked}
           onChange={handleFileChange}
         />
 
@@ -174,20 +160,29 @@ export function PdfUploadDropzone({
             </span>
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
+              disabled={isLocked}
+              onClick={() => {
                 setSelectedFile(null);
                 setClientError(null);
               }}
-              className="ml-1 text-muted underline-offset-2 hover:text-foreground hover:underline"
+              className="ml-1 rounded px-1 text-muted underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              Change
+              Remove
             </button>
           </div>
         ) : (
-          <p className="mt-2 text-xs text-muted">
-            PDF only &middot; Up to 10 MB
-          </p>
+          <div className="mt-3 flex flex-col items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              isDisabled={isLocked}
+              onPress={() => fileInputRef.current?.click()}
+            >
+              Choose PDF File
+            </Button>
+            <p className="text-xs text-muted">PDF only &middot; Up to 10 MB</p>
+          </div>
         )}
       </div>
 
@@ -195,7 +190,7 @@ export function PdfUploadDropzone({
         id={consentId}
         isSelected={hasConsent}
         onChange={setHasConsent}
-        isDisabled={disabled || isUploading}
+        isDisabled={isLocked}
       >
         <Checkbox.Content className="items-start">
           <Checkbox.Control className="mt-0.5 shrink-0">

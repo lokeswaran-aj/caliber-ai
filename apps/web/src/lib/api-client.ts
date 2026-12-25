@@ -93,7 +93,7 @@ export function getApiErrorMessage(error: unknown): string {
     return `Request failed with status ${error.response.status}.`;
   }
 
-  return "Unexpected error verifying account status.";
+  return "Something went wrong. Please try again.";
 }
 
 export async function fetchCurrentUser(

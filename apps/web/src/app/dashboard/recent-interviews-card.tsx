@@ -1,13 +1,15 @@
 "use client";
 
+import { ConfirmDeleteButton } from "@/components/intake/confirm-delete-button";
 import { StatusChip } from "@/components/intake/status-chip";
 import { getApiErrorMessage } from "@/lib/api-client";
 import {
   deleteInterview,
+  getListPollInterval,
   intakeQueryKeys,
   listInterviews,
 } from "@/lib/intake-api";
-import { Alert, Button, Card, Skeleton, Spinner } from "@heroui/react";
+import { Alert, Card, Skeleton } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -20,6 +22,7 @@ export function RecentInterviewsCard() {
   const interviewsQuery = useQuery({
     queryKey: intakeQueryKeys.interviews(),
     queryFn: ({ signal }) => listInterviews(signal),
+    refetchInterval: getListPollInterval,
   });
 
   const deleteMutation = useMutation({
@@ -74,12 +77,12 @@ export function RecentInterviewsCard() {
           </Alert>
         ) : null}
 
-        {interviewsQuery.isPending ? (
+        {interviewsQuery.isPending && interviews.length === 0 ? (
           <div className="space-y-2.5" role="status" aria-busy="true">
             <Skeleton className="h-16 w-full rounded-xl" />
             <Skeleton className="h-16 w-full rounded-xl" />
           </div>
-        ) : interviewsQuery.isError ? (
+        ) : interviewsQuery.isError && interviews.length === 0 ? (
           <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>
@@ -109,17 +112,29 @@ export function RecentInterviewsCard() {
             </div>
           </div>
         ) : (
-          <ul className="space-y-2.5">
-            {interviews.map((iv) => {
-              const isDeletingThis = deletingId === iv.id;
-              return (
+          <div className="space-y-2.5">
+            {interviewsQuery.isError ? (
+              <Alert status="warning" role="status">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Title>Could not refresh interviews</Alert.Title>
+                  <Alert.Description>
+                    Showing previously loaded plans.{" "}
+                    {getApiErrorMessage(interviewsQuery.error)}
+                  </Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : null}
+
+            <ul className="space-y-2.5">
+              {interviews.map((iv) => (
                 <li
                   key={iv.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator bg-surface p-3.5 transition-colors hover:bg-surface-secondary/50"
                 >
                   <Link
                     href={`/interviews/${iv.id}`}
-                    className="flex min-w-0 flex-1 flex-col"
+                    className="flex min-w-0 flex-1 flex-col rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <span className="truncate text-sm font-semibold text-foreground">
                       {iv.role_title}
@@ -135,26 +150,22 @@ export function RecentInterviewsCard() {
                     <StatusChip status={iv.status} size="sm" />
                     <Link
                       href={`/interviews/${iv.id}`}
-                      className="rounded-full px-3 py-1 text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                      className="rounded-full px-3 py-1 text-xs font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       View Plan
                     </Link>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      isPending={isDeletingThis}
+                    <ConfirmDeleteButton
+                      itemName={iv.role_title}
+                      itemKind="interview plan"
+                      isPending={deletingId === iv.id}
                       isDisabled={deleteMutation.isPending}
-                      onPress={() => deleteMutation.mutate(iv.id)}
-                    >
-                      {({ isPending }) =>
-                        isPending ? <Spinner size="sm" /> : "Delete"
-                      }
-                    </Button>
+                      onConfirm={() => deleteMutation.mutate(iv.id)}
+                    />
                   </div>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          </div>
         )}
       </Card.Content>
     </Card>

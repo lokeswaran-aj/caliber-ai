@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmDeleteButton } from "@/components/intake/confirm-delete-button";
 import { StatusChip } from "@/components/intake/status-chip";
 import { usePollingResource } from "@/hooks/use-polling-resource";
 import { getApiErrorMessage } from "@/lib/api-client";
@@ -38,33 +39,38 @@ const CATEGORY_META: Record<
 function InterviewBriefView({ brief }: { brief: InterviewBrief }) {
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card>
-          <Card.Header>
-            <Card.Title>Candidate Profile</Card.Title>
-            <Card.Description>{brief.candidate_name}</Card.Description>
-          </Card.Header>
-          <Card.Content>
-            <p className="text-sm leading-relaxed text-foreground/90">
-              {brief.candidate_summary}
-            </p>
-          </Card.Content>
-        </Card>
+      <section aria-labelledby="brief-overview-heading" className="space-y-4">
+        <h2 id="brief-overview-heading" className="sr-only">
+          Candidate and Role Overview
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Card>
+            <Card.Header>
+              <Card.Title>Candidate Profile</Card.Title>
+              <Card.Description>{brief.candidate_name}</Card.Description>
+            </Card.Header>
+            <Card.Content>
+              <p className="text-sm leading-relaxed text-foreground/90">
+                {brief.candidate_summary}
+              </p>
+            </Card.Content>
+          </Card>
 
-        <Card>
-          <Card.Header>
-            <Card.Title>Role &amp; Company Context</Card.Title>
-            <Card.Description>
-              {brief.role_title} &middot; {brief.target_duration_min} min target
-            </Card.Description>
-          </Card.Header>
-          <Card.Content>
-            <p className="text-sm leading-relaxed text-foreground/90">
-              {brief.company_context}
-            </p>
-          </Card.Content>
-        </Card>
-      </div>
+          <Card>
+            <Card.Header>
+              <Card.Title>Role &amp; Company Context</Card.Title>
+              <Card.Description>
+                {brief.role_title} &middot; {brief.target_duration_min} min target
+              </Card.Description>
+            </Card.Header>
+            <Card.Content>
+              <p className="text-sm leading-relaxed text-foreground/90">
+                {brief.company_context}
+              </p>
+            </Card.Content>
+          </Card>
+        </div>
+      </section>
 
       {brief.keyterms.length > 0 ? (
         <Card variant="secondary">
@@ -258,7 +264,7 @@ export function InterviewPlanClient({ interviewId }: { interviewId: string }) {
     },
   });
 
-  if (query.isPending) {
+  if (query.isPending && !interview) {
     return (
       <div className="space-y-4" role="status" aria-busy="true">
         <Skeleton className="h-10 w-2/3 rounded-lg" />
@@ -268,7 +274,7 @@ export function InterviewPlanClient({ interviewId }: { interviewId: string }) {
     );
   }
 
-  if (query.isError || !interview) {
+  if ((query.isError && !interview) || !interview) {
     return (
       <div className="space-y-4">
         <Alert status="danger" role="alert">
@@ -316,18 +322,30 @@ export function InterviewPlanClient({ interviewId }: { interviewId: string }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <StatusChip status={interview.status} size="md" />
-          <Button
-            size="sm"
-            variant="ghost"
+          <ConfirmDeleteButton
+            itemName={interview.role_title}
+            itemKind="interview plan"
             isPending={deleteMutation.isPending}
-            onPress={() => deleteMutation.mutate()}
-          >
-            {({ isPending }) => (isPending ? <Spinner size="sm" /> : "Delete")}
-          </Button>
+            isDisabled={deleteMutation.isPending}
+            onConfirm={() => deleteMutation.mutate()}
+          />
         </div>
       </section>
 
       <Separator />
+
+      {query.isError ? (
+        <Alert status="warning" role="status">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Background refresh failed</Alert.Title>
+            <Alert.Description>
+              Showing your previously loaded plan.{" "}
+              {getApiErrorMessage(query.error)}
+            </Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
 
       {actionError ? (
         <Alert status="danger" role="alert">

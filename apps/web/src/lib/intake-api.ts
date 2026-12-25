@@ -7,6 +7,8 @@ export const MAX_PDF_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MIN_JD_TEXT_CHARS = 50;
 export const MAX_JD_TEXT_CHARS = 40_000;
 export const MAX_JD_URL_LENGTH = 2048;
+export const CONSENT_VERSION = "2026-01";
+export const LIST_POLL_INTERVAL_MS = 2_000;
 
 export const LINKEDIN_URL_ERROR_MESSAGE =
   "LinkedIn job links can't be extracted automatically — please copy-paste the job description text or upload a PDF instead.";
@@ -221,6 +223,38 @@ export function isTerminalStatus(status: string | undefined | null): boolean {
   return status === "ready" || status === "failed";
 }
 
+/**
+ * Shared selection rule across Step 1, Step 2, and Step 3:
+ * Never fall back to `items[0]` when an explicit ID has been selected (for example,
+ * immediately after an upload before the list query refreshes).
+ */
+export function resolveEffectiveSelectionId<T extends { id: string }>(
+  explicitId: string | null,
+  items: readonly T[],
+): string | null {
+  if (explicitId !== null) {
+    return explicitId;
+  }
+  return items[0]?.id ?? null;
+}
+
+/**
+ * TanStack Query `refetchInterval` callback for list queries: polls every 2s while any
+ * row is still queued/processing/generating_plan, and stops once all rows are terminal.
+ */
+export function getListPollInterval<T extends { status: string }>(query: {
+  state: { data?: T[]; error?: unknown };
+}): number | false {
+  const items = query.state.data;
+  if (!items || items.length === 0) {
+    return false;
+  }
+  if (items.some((item) => isInProgressStatus(item.status))) {
+    return LIST_POLL_INTERVAL_MS;
+  }
+  return false;
+}
+
 export function formatFileSize(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) {
     return "—";
@@ -319,6 +353,8 @@ export async function getResume(
 export async function uploadResume(file: File): Promise<ResumeDetail> {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("consent_accepted", "true");
+  formData.append("consent_version", CONSENT_VERSION);
   const { data } = await apiClient.post<ResumeDetail>(
     "/api/resumes",
     formData,
@@ -369,6 +405,8 @@ export async function createJobDescriptionFromUrl(
     {
       source_type: "url",
       source_url: sourceUrl.trim(),
+      consent_accepted: true,
+      consent_version: CONSENT_VERSION,
     },
   );
   return data;
@@ -382,6 +420,8 @@ export async function createJobDescriptionFromText(
     {
       source_type: "text",
       raw_text: rawText.trim(),
+      consent_accepted: true,
+      consent_version: CONSENT_VERSION,
     },
   );
   return data;
@@ -392,6 +432,8 @@ export async function uploadJobDescriptionPdf(
 ): Promise<JobDescriptionDetail> {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("consent_accepted", "true");
+  formData.append("consent_version", CONSENT_VERSION);
   const { data } = await apiClient.post<JobDescriptionDetail>(
     "/api/job-descriptions/upload",
     formData,

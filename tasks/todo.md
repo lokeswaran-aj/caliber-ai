@@ -155,7 +155,6 @@
 - `apps/web/package.json`
 - `apps/web/next.config.ts`
 - `apps/web/eslint.config.mjs`
-- `apps/web/postcss.config.mjs`
 - `apps/web/tsconfig.json`
 - `apps/web/src/app/globals.css`
 - `apps/web/src/app/layout.tsx`

@@ -6,12 +6,12 @@
 | # | Module ID | End-to-End Responsibility (FE + BE + DB/Infra added just-in-time) | Depends on | Target Day |
 |---|---|---|---|---|
 | 1 | `voice-agent` *(Done)* | Minimal root `uv` workspace (`apps/agent`), LiveKit Agents + Sarvam (`saaras:v4`, `sarvam-105b-conversations`, `bulbul:v4-flash`) 3-phase interviewer (`Intro → Technical → WrapUp`), static Resume + JD + sample memory fixture, local `RecorderIO` mono MP3 + timestamped session export | — | Day 1 (Dec 25) |
-| 2 | `web-auth-foundation` | Docker Compose (`postgres`), `apps/web` (Next.js App Router + Tailwind v4 + HeroUI v3 + Better Auth w/ `pg.Pool` & `jwt` plugin, Sign Up / Sign In + protected Dashboard shell), `apps/api` (FastAPI + async SQLAlchemy + Alembic w/ Better Auth table guard + JWKS Bearer JWT verifier + `/health` & `/api/me`) | — | Day 2 (Dec 26) |
+| 2 | `web-auth-foundation` *(Done)* | Docker Compose (`postgres`), `apps/web` (Next.js App Router + Tailwind v4 + HeroUI v3 + Better Auth w/ `pg.Pool` & `jwt` plugin, Axios + TanStack Query + React Hook Form + Zod, Sign Up / Sign In + protected Dashboard shell), `apps/api` (FastAPI + async SQLAlchemy + Alembic w/ Better Auth table guard + JWKS Bearer JWT verifier + `/health` & `/api/me`) | — | Day 2 (Dec 26) |
 | 3 | `resume-jd-intake` | Docker Compose (`fake-gcs-server`), `packages/caliber-shared` (`InterviewBrief` contracts + GCS-compatible `ObjectStorage`), `resumes` & `interviews` tables, Resume PDF upload + parsing (Sarvam Document AI w/ `pypdf` fallback) + `sarvam-105b` dynamic interview plan generator, Resume + JD setup & plan preview UI | `web-auth-foundation`, `voice-agent` | Day 2–3 |
 | 4 | `live-interview-room` | LiveKit room creation + join token + agent dispatch (`apps/api`), browser LiveKit voice room UI (`apps/web`: mic controls, live topic/phase indicator, captions, end call), `apps/agent` wired to fetch real `InterviewBrief` via `GET /internal/interviews/{id}/context` | `resume-jd-intake`, `voice-agent` | Day 3 |
 | 5 | `recording-and-report` | `apps/agent` uploads `recording.mp3` to bucket & posts transcript/events to `POST /internal/interviews/{id}/complete`, `transcript_turns` / `interview_events` / `interview_reports` tables, Docker Compose (`redis`) + ARQ `sarvam-105b` evaluation worker (nudge/stuck counts, timestamps, ideal answers, rubric), Dashboard history + Report Page with clickable timestamp-synced HTML5 audio player | `live-interview-room` | Day 4 |
 | 6 | `memory-retakes` | `user_memories` table, post-call mistake extraction & resolution in evaluation worker, planner injects active memories into Round 2 `InterviewBrief.past_mistakes`, Retake flow & mistake-progress UI | `recording-and-report` | Day 4–5 |
-| 7 | `gcp-deploy` | Production Dockerfiles (`web`, `api`, `worker`, `agent`), GCP Cloud SQL + GCS + Cloud Run + Agent deployment, live end-to-end smoke test | `memory-retakes` | Day 5 (Dec 30) |
+| 7 | `gcp-deploy` | Production Dockerfiles (`web`, `api`, `worker`, `agent`), production CSP/HSTS headers, GCP Cloud SQL + GCS + Cloud Run + Agent deployment, live end-to-end smoke test | `memory-retakes` | Day 5 (Dec 30) |
 
 ## Build Order
 
@@ -20,7 +20,7 @@
 ## Module Specs Index
 
 - `voice-agent` → [SPEC-voice-agent.md](./SPEC-voice-agent.md) *(shipped)*
-- `web-auth-foundation` → [SPEC-web-auth-foundation.md](./SPEC-web-auth-foundation.md) *(approved)*
+- `web-auth-foundation` → [SPEC-web-auth-foundation.md](./SPEC-web-auth-foundation.md) *(shipped)*
 - `resume-jd-intake` → `spec/SPEC-resume-jd-intake.md` *(upcoming)*
 - `live-interview-room` → `spec/SPEC-live-interview-room.md` *(upcoming)*
 - `recording-and-report` → `spec/SPEC-recording-and-report.md` *(upcoming)*

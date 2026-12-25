@@ -10,7 +10,7 @@ Living guide mapping every repository file to its exact responsibility. Updated 
 | [LICENSE](../LICENSE) | MIT license |
 | [pyproject.toml](../pyproject.toml) | `uv` workspace root (`members = ["apps/agent", "apps/api"]`), Ruff lint/format rules, and pytest-asyncio + `live` marker config |
 | [uv.lock](../uv.lock) | Resolved Python dependency lockfile managed by `uv` |
-| [package.json](../package.json) | Root `pnpm` workspace metadata (`packageManager: pnpm@12.29.0`) and web convenience scripts |
+| [package.json](../package.json) | Root `pnpm` workspace metadata (`packageManager: pnpm@12.29.0`, `engines.node >=24`) |
 | [pnpm-workspace.yaml](../pnpm-workspace.yaml) | Root `pnpm` workspace definition (`apps/*`) and pnpm 12 `allowBuilds` policy |
 | [pnpm-lock.yaml](../pnpm-lock.yaml) | Resolved JavaScript dependency lockfile managed by `pnpm` |
 | [docker-compose.yml](../docker-compose.yml) | Local `postgres:16-alpine` service bound to `127.0.0.1:5432` with `pg_isready` healthcheck and persistent volume |
@@ -62,51 +62,54 @@ Living guide mapping every repository file to its exact responsibility. Updated 
 | [apps/api/alembic/versions/531bb5a6a10b\_initial\_baseline.py](../apps/api/alembic/versions/531bb5a6a10b_initial_baseline.py) | Empty initial Alembic baseline revision (`alembic_version` stamp; zero premature domain tables) |
 | [apps/api/src/caliber\_api/\_\_init\_\_.py](../apps/api/src/caliber_api/__init__.py) | Package marker for `caliber_api` |
 | [apps/api/src/caliber\_api/config.py](../apps/api/src/caliber_api/config.py) | `ApiSettings` reading repo-root `.env` (`env_ignore_empty=True`), normalizing `DATABASE_URL` to `postgresql+psycopg://`, stripping auth URL trailing slashes, and comma-splitting `API_CORS_ORIGINS` |
-| [apps/api/src/caliber\_api/db.py](../apps/api/src/caliber_api/db.py) | Async SQLAlchemy engine/session factory (`connect_timeout`), declarative `Base`, `BETTER_AUTH_TABLES`, and importable `alembic_include_name` / `alembic_include_object` guards |
-| [apps/api/src/caliber\_api/errors.py](../apps/api/src/caliber_api/errors.py) | Uniform `{ "error": { "code", "message", "details?" } }` exception handlers (`HTTPException`, `RequestValidationError`) and inner ASGI `ErrorEnvelopeMiddleware` preserving CORS headers on 500s |
-| [apps/api/src/caliber\_api/auth.py](../apps/api/src/caliber_api/auth.py) | Stateless Better Auth `EdDSA` JWKS verifier (`CurrentUser`, sync threadpool `get_current_user` using `PyJWKClient(timeout=5, lifespan=300)`, mapping connection errors to `503` and JWT errors to `401`) |
+| [apps/api/src/caliber\_api/db.py](../apps/api/src/caliber_api/db.py) | Async SQLAlchemy engine/session factory (`connect_timeout`), declarative `Base`, `BETTER_AUTH_TABLES`, and importable table-level `alembic_include_name` / `alembic_include_object` guards |
+| [apps/api/src/caliber\_api/errors.py](../apps/api/src/caliber_api/errors.py) | Uniform `{ "error": { "code", "message", "details?" } }` exception handlers (`HTTPStatus`-mapped `HTTPException`, sanitized `RequestValidationError` omitting raw `input`/`ctx`) and inner ASGI `ErrorEnvelopeMiddleware` preserving CORS headers on 500s |
+| [apps/api/src/caliber\_api/auth.py](../apps/api/src/caliber_api/auth.py) | Stateless Better Auth `EdDSA` JWKS verifier (`AuthenticatedUser`, `CurrentUserDep`, sync threadpool `get_current_user` using `PyJWKClient(timeout=5, lifespan=300)`, mapping JWKS connection/empty-set/JSON faults to `503` and JWT errors to `401`) |
 | [apps/api/src/caliber\_api/routes/\_\_init\_\_.py](../apps/api/src/caliber_api/routes/__init__.py) | Route subpackage marker |
 | [apps/api/src/caliber\_api/routes/health.py](../apps/api/src/caliber_api/routes/health.py) | Unauthenticated `GET /health` checking live Postgres connectivity via `SELECT 1` (`200` ok / `503` degraded) |
-| [apps/api/src/caliber\_api/routes/me.py](../apps/api/src/caliber_api/routes/me.py) | Protected `GET /api/me` returning verified `{ "user_id", "email", "name" }` from the Bearer JWT |
-| [apps/api/src/caliber\_api/main.py](../apps/api/src/caliber_api/main.py) | `create_app()` factory wiring DB lifespan teardown, `ErrorEnvelopeMiddleware` inside `CORSMiddleware`, exception handlers, and routers; exports module-level `app` |
+| [apps/api/src/caliber\_api/routes/me.py](../apps/api/src/caliber_api/routes/me.py) | Protected `GET /api/me` returning the verified `AuthenticatedUser` (`{ "user_id", "email", "name" }`) directly |
+| [apps/api/src/caliber\_api/main.py](../apps/api/src/caliber_api/main.py) | Module-level `app = FastAPI(...)` wiring DB lifespan (`session_factory` + engine disposal), `ErrorEnvelopeMiddleware` inside `CORSMiddleware`, exception handlers, and routers |
 
 ### Backend API Tests (`apps/api/tests`)
 
 | Path | Responsibility |
 | --- | --- |
-| [apps/api/tests/conftest.py](../apps/api/tests/conftest.py) | Shared test `ApiSettings`, mock DB session override, ASGI `httpx.AsyncClient` fixture, and ephemeral Ed25519 keypair + JWKS/JWT helpers |
-| [apps/api/tests/test\_health.py](../apps/api/tests/test_health.py) | Tests for `GET /health` (200 ok, 503 DB failure), 404/500 JSON error envelopes with `Origin` CORS headers, and `ApiSettings` parsing |
+| [apps/api/tests/conftest.py](../apps/api/tests/conftest.py) | Shared `FakeDbSession` double and ASGI `httpx.AsyncClient` fixture (`api_client`) |
+| [apps/api/tests/test\_health.py](../apps/api/tests/test_health.py) | Tests for `ApiSettings` parsing, `GET /health` (200 ok, 503 DB failure), 404/500/422 sanitized JSON error envelopes, CORS preflight (`OPTIONS /api/me`), CORS headers on 500s, and `lifespan` engine lifecycle |
 | [apps/api/tests/test\_alembic.py](../apps/api/tests/test_alembic.py) | Direct unit tests for `alembic_include_name` and `alembic_include_object` excluding Better Auth tables while permitting app tables and FK references |
-| [apps/api/tests/test\_auth.py](../apps/api/tests/test_auth.py) | End-to-end Ed25519 JWT/JWKS tests for `GET /api/me` (valid token, missing/malformed header, expired, bad signature, bad alg, wrong `iss`/`aud`, missing `sub`, unknown `kid`, and `503` JWKS unreachable) |
+| [apps/api/tests/test\_auth.py](../apps/api/tests/test_auth.py) | Ephemeral Ed25519 keypair + JWT/JWKS helpers and end-to-end tests for `GET /api/me` (valid token, missing/malformed header, expired, bad signature, bad alg, wrong `iss`/`aud`, missing `exp`/`sub`/`iss`/`aud`, unknown `kid`, and `503` on JWKS connection failure, empty keyset, or non-JSON response) |
 
 ## Module 2 — Web App (`apps/web`)
 
 | Path | Responsibility |
 | --- | --- |
-| [apps/web/package.json](../apps/web/package.json) | Next.js 16, React 19, Tailwind CSS v4, HeroUI v3 (`@heroui/react`, `@heroui/styles`), Better Auth (`better-auth`, `-D auth` CLI), and `pg` dependencies + scripts (`dev`, `build`, `lint`, `typecheck`) |
-| [apps/web/next.config.ts](../apps/web/next.config.ts) | Imports `load-root-env` first so `NEXT_PUBLIC_API_URL` reaches the client bundle; configures `@tailwindcss/turbopack` |
+| [apps/web/package.json](../apps/web/package.json) | Next.js 16, React 19, Tailwind CSS v4, HeroUI v3 (`@heroui/react`, `@heroui/styles`), Better Auth (`better-auth`, `-D auth` CLI), `pg`, `axios`, `@tanstack/react-query`, `react-hook-form`, `zod`, `@hookform/resolvers`, `@types/node@^24`, and `engines.node >=24` |
+| [apps/web/next.config.ts](../apps/web/next.config.ts) | Imports `load-root-env` first, disables `X-Powered-By`, sets baseline security headers, and configures `@tailwindcss/turbopack` |
 | [apps/web/tsconfig.json](../apps/web/tsconfig.json) | TypeScript compiler config (`@/*` → `./src/*`) |
 | [apps/web/eslint.config.mjs](../apps/web/eslint.config.mjs) | Flat ESLint config using `eslint-config-next/core-web-vitals` and `typescript` |
 | [apps/web/.gitignore](../apps/web/.gitignore) | Package-local Next.js ignore patterns |
 | [apps/web/AGENTS.md](../apps/web/AGENTS.md) | Next.js 16 generated local docs pointer |
-| [apps/web/src/lib/load-root-env.ts](../apps/web/src/lib/load-root-env.ts) | Loads shared repo-root `.env` via Node's `process.loadEnvFile()` without overriding existing env vars (guarded with `existsSync` + `turbopackIgnore`) |
-| [apps/web/src/lib/auth.ts](../apps/web/src/lib/auth.ts) | Better Auth server instance (`pg.Pool` singleton, `emailAndPassword`, `jwt()` EdDSA plugin, `nextCookies()` last) imported by route handlers, Server Components, and the `better-auth` CLI |
+| [apps/web/src/lib/load-root-env.ts](../apps/web/src/lib/load-root-env.ts) | Loads shared repo-root `.env` via Node 24 `process.loadEnvFile()` without overriding existing env vars |
+| [apps/web/src/lib/auth.ts](../apps/web/src/lib/auth.ts) | Better Auth server instance (`pg.Pool` singleton with fail-fast `DATABASE_URL` check and `pool.on("error")`, `emailAndPassword`, `jwt()` EdDSA plugin, `nextCookies()` last) |
+| [apps/web/src/lib/session.ts](../apps/web/src/lib/session.ts) | Shared server-side `getSession()` helper calling `auth.api.getSession({ headers: await headers() })` |
 | [apps/web/src/lib/auth-client.ts](../apps/web/src/lib/auth-client.ts) | Browser Better Auth client configured with `jwtClient()` for sign-in, sign-up, sign-out, and `/api/auth/token` |
-| [apps/web/src/lib/api-client.ts](../apps/web/src/lib/api-client.ts) | Typed client fetching a fresh Better Auth JWT via `authClient.token()` and calling FastAPI (`GET /api/me`) with `Authorization: Bearer` and structured error parsing |
+| [apps/web/src/lib/api-client.ts](../apps/web/src/lib/api-client.ts) | Axios API client (`apiClient`) with request interceptor attaching Better Auth Bearer JWTs, structured error formatting, and `fetchCurrentUser` (`GET /api/me`) |
 | [apps/web/src/app/api/auth/\[...all\]/route.ts](../apps/web/src/app/api/auth/[...all]/route.ts) | Next.js App Router catch-all handler mounting Better Auth (`toNextJsHandler(auth)`) including `/api/auth/jwks` and `/api/auth/token` |
 | [apps/web/src/app/globals.css](../apps/web/src/app/globals.css) | Tailwind CSS v4 import strictly preceding `@heroui/styles` and Geist font theme tokens |
-| [apps/web/src/app/layout.tsx](../apps/web/src/app/layout.tsx) | Root layout loading `Geist` / `Geist_Mono`, Caliber AI metadata, and HeroUI semantic canvas classes |
+| [apps/web/src/app/providers.tsx](../apps/web/src/app/providers.tsx) | Client `QueryClientProvider` wrapper for TanStack Query across the App Router |
+| [apps/web/src/app/layout.tsx](../apps/web/src/app/layout.tsx) | Root layout loading `Geist` / `Geist_Mono`, Caliber AI metadata, HeroUI semantic canvas classes, and `<Providers>` |
+| [apps/web/src/app/error.tsx](../apps/web/src/app/error.tsx) | Root App Router error boundary displaying a clean retry UI when a database or server outage occurs |
 | [apps/web/src/app/favicon.ico](../apps/web/src/app/favicon.ico) | Web app favicon |
-| [apps/web/src/app/page.tsx](../apps/web/src/app/page.tsx) | Server-rendered landing page checking active session for nav/CTA state and presenting the interview studio overview |
+| [apps/web/src/app/page.tsx](../apps/web/src/app/page.tsx) | Static server-rendered landing page presenting the interview studio overview and Sign In / Create Account CTAs |
 | [apps/web/src/components/brand-mark.tsx](../apps/web/src/components/brand-mark.tsx) | Shared Caliber AI logo mark and wordmark link |
-| [apps/web/src/components/auth-shell.tsx](../apps/web/src/components/auth-shell.tsx) | Shared HeroUI `Card` container and header layout for `/sign-in` and `/sign-up` |
+| [apps/web/src/components/auth-shell.tsx](../apps/web/src/components/auth-shell.tsx) | Shared Server Component HeroUI `Card` container and header layout for `/sign-in` and `/sign-up` |
 | [apps/web/src/app/sign-in/page.tsx](../apps/web/src/app/sign-in/page.tsx) | Server-guarded `/sign-in` page (redirects authenticated users to `/dashboard`) |
-| [apps/web/src/app/sign-in/sign-in-form.tsx](../apps/web/src/app/sign-in/sign-in-form.tsx) | Client email + password sign-in form using HeroUI v3 `Form`, `TextField`, `Button`, and `Alert` |
+| [apps/web/src/app/sign-in/sign-in-form.tsx](../apps/web/src/app/sign-in/sign-in-form.tsx) | Client email + password sign-in form using React Hook Form, Zod (`zodResolver`), and HeroUI v3 `Form` (`method="post"`), `TextField`, `Button`, and `Alert` |
 | [apps/web/src/app/sign-up/page.tsx](../apps/web/src/app/sign-up/page.tsx) | Server-guarded `/sign-up` page (redirects authenticated users to `/dashboard`) |
-| [apps/web/src/app/sign-up/sign-up-form.tsx](../apps/web/src/app/sign-up/sign-up-form.tsx) | Client registration form (name, email, min-8-char password) wired to `authClient.signUp.email` |
-| [apps/web/src/app/dashboard/page.tsx](../apps/web/src/app/dashboard/page.tsx) | Server-guarded `/dashboard` page verifying session via `auth.api.getSession({ headers: await headers() })` and redirecting unauthenticated visitors to `/sign-in` |
-| [apps/web/src/app/dashboard/dashboard-client.tsx](../apps/web/src/app/dashboard/dashboard-client.tsx) | Dashboard workspace shell showing session details, upcoming module roadmap cards, and Sign Out action |
-| [apps/web/src/app/dashboard/backend-verification-card.tsx](../apps/web/src/app/dashboard/backend-verification-card.tsx) | Client card calling FastAPI `GET /api/me` with a live Better Auth `EdDSA` JWT, rendering skeleton, verified identity, or retryable error states |
+| [apps/web/src/app/sign-up/sign-up-form.tsx](../apps/web/src/app/sign-up/sign-up-form.tsx) | Client registration form (name, email, min-8-char password) using React Hook Form, Zod, and HeroUI v3 wired to `authClient.signUp.email` |
+| [apps/web/src/app/dashboard/page.tsx](../apps/web/src/app/dashboard/page.tsx) | Server Component dashboard verifying session via `getSession()`, rendering workspace status, account profile, and pipeline cards |
+| [apps/web/src/app/dashboard/sign-out-button.tsx](../apps/web/src/app/dashboard/sign-out-button.tsx) | Client Sign Out control calling `authClient.signOut()`, clearing TanStack Query cache, and redirecting to `/sign-in` |
+| [apps/web/src/app/dashboard/backend-verification-card.tsx](../apps/web/src/app/dashboard/backend-verification-card.tsx) | Client card fetching `GET /api/me` via TanStack Query (`useQuery`) and Axios, rendering loading skeleton, connected status, or retryable error state |
 
 ## Local Gitignored Runtime Folders
 

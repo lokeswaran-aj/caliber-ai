@@ -1,7 +1,7 @@
 # Spec: Web App, Auth & Database Foundation — V1
 
 - **Module ID:** `web-auth-foundation` (from [capability-map.md](./capability-map.md))
-- **Status:** Approved — revised after architecture review (2026-12-25)
+- **Status:** Shipped (2026-12-25)
 
 ## Objective
 
@@ -23,6 +23,7 @@ Only infrastructure, tables, and endpoints actively used by Module 2 are built h
   - **Node `>=24`**, **`pnpm`** (root `pnpm-workspace.yaml` with `packages: ["apps/*"]` and root `allowBuilds` for pnpm 12 `strictDepBuilds`; root `package.json` defines `packageManager`; no nested `apps/web/pnpm-workspace.yaml`)
   - **Next.js (App Router, TypeScript, React 19+)** + **Tailwind CSS v4**
   - **HeroUI v3** (`@heroui/react`, `@heroui/styles` — Tailwind v4 native, no `<HeroUIProvider>` wrapper needed; `@import "tailwindcss";` strictly before `@import "@heroui/styles";`; use `next/link` for client-side navigation)
+  - **Client API & Forms:** `axios` (shared client + Bearer JWT interceptor), `@tanstack/react-query` (server-state fetching without `useEffect`), `react-hook-form` + `zod` + `@hookform/resolvers` (typed schema validation inside HeroUI `Form` with `method="post"`), `@types/node@^24` + `engines.node >=24`
   - **Better Auth:** `better-auth`, `pg`, `@types/pg`, plus devDependency **`auth`** (`pnpm --filter web add -D auth`, which provides the `better-auth` CLI binary for `better-auth migrate`)
     - Configured with `emailAndPassword`, `jwt()` (default `EdDSA` / `Ed25519` JWKS at `/api/auth/jwks`), and `nextCookies()` (**last** in `plugins`)
 - **Backend (`apps/api`, added to root `uv` workspace `members = ["apps/agent", "apps/api"]` together with its `pyproject.toml`):**
@@ -96,32 +97,42 @@ caliber-ai/
 │   │   │   │   └── me.py               # GET /api/me (protected by CurrentUserDep; returns verified user claims)
 │   │   │   └── main.py                 # Module-level app = FastAPI(...), 500 middleware wrapped by CORSMiddleware, lifespan, routers
 │   │   └── tests/
-│   │       ├── conftest.py             # Ephemeral Ed25519 keypair + JWK fetch_data stub + AsyncClient fixtures
-│   │       ├── test_health.py          # GET /health (200 ok + 503 degraded DB + CORS 500 envelope test)
-│   │       ├── test_auth.py            # Valid EdDSA JWT, missing/malformed/expired/bad-sig/bad-iss/bad-aud/wrong-alg/missing-sub/unknown-kid (401) + JWKS down (503)
+│   │       ├── conftest.py             # FakeDbSession double + ASGI AsyncClient fixture
+│   │       ├── test_health.py          # GET /health (200 ok + 503 DB down), 404/422/500 envelopes, CORS preflight & 500 CORS, lifespan lifecycle
+│   │       ├── test_auth.py            # Ephemeral Ed25519 keypair + JWK stub; valid JWT, invalid/missing claims (401), JWKS down/empty/non-JSON (503)
 │   │       └── test_alembic.py         # Tests both alembic_include_name and alembic_include_object from caliber_api.db
 │   └── web/
-│       ├── package.json                # Next.js, React 19, Tailwind v4, @heroui/react, @heroui/styles, better-auth, pg, -D auth
-│       ├── next.config.ts              # Imports src/lib/load-root-env.ts first so NEXT_PUBLIC_API_URL is available to Next.js
+│       ├── package.json                # Next.js, React 19, Tailwind v4, HeroUI v3, Better Auth, pg, axios, TanStack Query, React Hook Form, Zod, -D auth
+│       ├── next.config.ts              # Imports load-root-env first, poweredByHeader: false, baseline security headers, @tailwindcss/turbopack
 │       ├── eslint.config.mjs           # Next.js ESLint config
-│       ├── postcss.config.mjs          # Tailwind v4 PostCSS plugin
 │       ├── tsconfig.json
 │       └── src/
+│           ├── components/
+│           │   ├── brand-mark.tsx      # Shared Caliber AI mark & wordmark link
+│           │   └── auth-shell.tsx      # Server Component HeroUI Card wrapper for /sign-in and /sign-up
 │           ├── lib/
-│           │   ├── load-root-env.ts    # Loads repo-root .env via process.loadEnvFile() guarded by existsSync (non-overriding)
-│           │   ├── auth.ts             # Imports load-root-env first (NO "server-only" so CLI loads it); pg.Pool, emailAndPassword, jwt(), nextCookies()
+│           │   ├── load-root-env.ts    # Loads repo-root .env via Node 24 process.loadEnvFile() guarded by existsSync (non-overriding)
+│           │   ├── auth.ts             # Imports load-root-env first (NO "server-only"); pg.Pool w/ error listener, emailAndPassword, jwt(), nextCookies()
+│           │   ├── session.ts          # Shared server getSession() helper
 │           │   ├── auth-client.ts      # createAuthClient({ plugins: [jwtClient()] })
-│           │   └── api-client.ts       # Typed fetch wrapper attaching Better Auth JWT Bearer token to FastAPI calls
+│           │   └── api-client.ts       # Axios instance attaching Better Auth JWT Bearer token to FastAPI calls
 │           └── app/
 │               ├── globals.css         # @import "tailwindcss"; followed by @import "@heroui/styles";
-│               ├── layout.tsx          # Clean typography, metadata, theme foundation
-│               ├── page.tsx            # Minimal Caliber AI landing page → Sign In / Sign Up / Dashboard CTA
+│               ├── providers.tsx       # Client QueryClientProvider for TanStack Query
+│               ├── layout.tsx          # Clean typography, metadata, theme foundation, <Providers>
+│               ├── error.tsx           # Root App Router error boundary with retry action
+│               ├── page.tsx            # Static Caliber AI landing page → Sign In / Create Account CTAs
 │               ├── api/auth/[...all]/route.ts  # toNextJsHandler(auth)
-│               ├── sign-in/page.tsx    # Email + password sign-in form (HeroUI v3; redirects to /dashboard if already signed in)
-│               ├── sign-up/page.tsx    # Name + email + password sign-up form (HeroUI v3; redirects to /dashboard if already signed in)
+│               ├── sign-in/
+│               │   ├── page.tsx        # Server-guarded sign-in page (redirects to /dashboard if signed in)
+│               │   └── sign-in-form.tsx  # React Hook Form + Zod + HeroUI v3 Form (method="post")
+│               ├── sign-up/
+│               │   ├── page.tsx        # Server-guarded sign-up page (redirects to /dashboard if signed in)
+│               │   └── sign-up-form.tsx  # React Hook Form + Zod + HeroUI v3 Form (method="post")
 │               └── dashboard/
-│                   ├── page.tsx        # Server Component guard: auth.api.getSession({ headers: await headers() }) → redirect("/sign-in")
-│                   └── dashboard-client.tsx  # Verifies GET /api/me with Better Auth JWT, displays account & API status, Sign Out
+│                   ├── page.tsx        # Server Component guard & workspace layout
+│                   ├── sign-out-button.tsx  # Client Sign Out button clearing QueryClient cache
+│                   └── backend-verification-card.tsx  # TanStack Query + Axios live GET /api/me status card
 ```
 
 ## API Contracts & Error Semantics
@@ -152,7 +163,7 @@ All `apps/api` errors (including Starlette `HTTPException` 404/405, auth 401/503
 - **JWKS URL:** `BETTER_AUTH_JWKS_URL` (optional; `env_ignore_empty=True` so a blank value falls back to `{BETTER_AUTH_URL}/api/auth/jwks`; configurable separately for Docker/Cloud Run internal URLs).
 - **Algorithm & Claims:** `EdDSA` (`Ed25519`). Verification enforces `options={"require": ["exp", "iss", "aud", "sub"]}` and extracts `user_id` from `sub` (note for Module 3: Better Auth user IDs are `text`, not `uuid`).
 - **Thread-safe non-blocking verification:** `get_current_user` is a plain `def` (so FastAPI runs synchronous `PyJWKClient` HTTP fetches in its threadpool without blocking the asyncio loop), configured with `timeout=5` and default JWK Set cache (`lifespan=300`, without unbounded `cache_keys=True`).
-- **Exception mapping:** Catch `PyJWKClientConnectionError` → `503 SERVICE_UNAVAILABLE`, then `PyJWTError` (covering unknown `kid` `PyJWKClientError` and all `InvalidTokenError`s) → `401 UNAUTHORIZED`.
+- **Exception mapping:** Catch `(PyJWKClientConnectionError, PyJWKSetError, json.JSONDecodeError)` → `503 SERVICE_UNAVAILABLE`, then `PyJWTError` (covering unknown `kid` `PyJWKClientError` and all `InvalidTokenError`s) → `401 UNAUTHORIZED`.
 - **Expected stateless JWT behaviors:**
   1. Issued JWTs remain valid until expiry (default **15 minutes**) even after sign-out (standard stateless JWT tradeoff; acceptable for V1).
   2. Rotating `BETTER_AUTH_SECRET` makes existing encrypted keys in Better Auth's `jwks` table undecryptable — clear the `jwks` table when changing `BETTER_AUTH_SECRET` in local dev.
@@ -164,27 +175,16 @@ All `apps/api` errors (including Starlette `HTTPException` 404/405, auth 401/503
 - Keep `apps/web` clean, accessible, production-quality HeroUI v3 (compound components, Tailwind v4 tokens, `next/link` for navigation, no cookie-only auth middleware bypasses).
 
 ```python
-from typing import Annotated
+from fastapi import APIRouter
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
-
-from caliber_api.auth import AuthenticatedUser, get_current_user
+from caliber_api.auth import AuthenticatedUser, CurrentUserDep
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
-CurrentUserDep = Annotated[AuthenticatedUser, Depends(get_current_user)]
-
-
-class MeResponse(BaseModel):
-    user_id: str
-    email: str
-    name: str | None = None
-
 
 @router.get("/me")
-async def read_current_user(user: CurrentUserDep) -> MeResponse:
-    return MeResponse(user_id=user.user_id, email=user.email, name=user.name)
+async def read_current_user(user: CurrentUserDep) -> AuthenticatedUser:
+    return user
 ```
 
 ## Testing & Runtime Verification Strategy
@@ -237,7 +237,7 @@ async def read_current_user(user: CurrentUserDep) -> MeResponse:
 - **Agent audio upload, `transcript_turns`/`interview_events`/`interview_reports`, Redis + ARQ evaluator, Report Page & synced audio player** → Module 5 (`recording-and-report`)
 - **`user_memories`, cross-session mistake tracking & retake flow** → Module 6 (`memory-retakes`)
 - **OAuth social login (Google/GitHub) & email verification emails** → post-V1
-- **Production Dockerfiles & GCP deployment** → Module 7 (`gcp-deploy`)
+- **Production Dockerfiles, full CSP/HSTS headers, & GCP deployment** → Module 7 (`gcp-deploy`)
 
 ## Resolved Decisions
 

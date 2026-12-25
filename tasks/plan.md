@@ -63,4 +63,4 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification co
 
 ## Open Questions
 
-None — spec and architecture review findings are incorporated. Ready to begin Task 1 upon approval.
+None — Module 2 is complete, reviewed, and verified locally on `main`.

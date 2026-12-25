@@ -1,7 +1,7 @@
 # Spec: Resume, Job Description & Interview Plan Intake — V1
 
 - **Module ID:** `resume-jd-intake` (from [capability-map.md](./capability-map.md))
-- **Status:** Reviewed (Opus 5.6 `xhigh` findings addressed; awaiting user approval to start Task 1a)
+- **Status:** Implemented (Module 3 complete; Opus 5.6 `xhigh` branch review remediated)
 - **Depends on:** Module 1 (`voice-agent`), Module 2 (`web-auth-foundation`)
 
 ## Objective

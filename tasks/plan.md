@@ -11,7 +11,7 @@ Module 3 was executed with strict review-before-commit gates:
 2. User-facing features (**Tasks 5–7**) were then delivered as three complete, live-verified **vertical slices** (Backend + Frontend + real-Postgres tests + live full-stack verification):
    - **Vertical Slice 1 (`f554a1b`):** Resume Intake end-to-end (`/api/resumes`, shared frontend intake primitives, `/interviews/new` Resume flow, `/dashboard` CTA).
    - **Vertical Slice 2 (`557ee53`):** Job Description Intake (URL/PDF/Text + LinkedIn guard) & Demo Quick-Fill Presets end-to-end (`/api/job-descriptions`, `/api/demo/presets`, `DemoPresetBar`, `JdSection`).
-   - **Vertical Slice 3 (ready for commit):** Interview Plan Generation (`/api/interviews`), Step 3 Duration Picker & Generate Plan, `/interviews/[id]` Plan Preview (with live polling & failed-state retry), `/dashboard` Recent Interviews, docs, and full-stack live E2E verification.
+   - **Vertical Slice 3 (`9a51ea1` + review remediation):** Interview Plan Generation (`/api/interviews`), Step 3 Duration Picker & Generate Plan, `/interviews/[id]` Plan Preview (with live polling & failed-state retry), `/dashboard` Recent Interviews, docs, and full-stack live E2E verification.
 
 ## Overview
 
@@ -74,4 +74,4 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, file lists, and
 
 ## Open Questions
 
-None — Module 3 (`resume-jd-intake`) is implemented and live-verified; awaiting user go-ahead to commit Vertical Slice 3.
+None — Module 3 (`resume-jd-intake`) is implemented, Opus 5.6 review findings are remediated, and live E2E verification is complete.

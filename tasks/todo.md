@@ -139,7 +139,7 @@
 - [x] Both Resume PDF and JD PDF use `extract_pdf_to_model()`; both JD URL/text and planner use `extract_text_to_model()`.
 - [x] `validate_jd_url()` raises `APIError(422)` directly for LinkedIn (including trailing-dot / subdomain / `lnkd.in`), IP literals, and dotless hosts.
 - [x] `planner.py` guarantees a valid `InterviewBrief` even when raw LLM keyterms exceed 64 chars or topic IDs collide, and balances topic minutes to `target_duration_min`.
-- [x] Comprehensive offline unit tests pass (mocked Sarvam/Firecrawl), plus opt-in `@pytest.mark.live` smoke tests.
+- [x] Comprehensive offline unit tests pass (mocked Sarvam/Firecrawl), and live Sarvam/Firecrawl/ARQ flows are verified via local full-stack E2E runs.
 
 **Verification:**
 - [x] `uv run --package caliber-api pytest apps/api/tests/test_services.py -m "not live" -v`

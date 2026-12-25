@@ -71,10 +71,26 @@ output "agent_vm_zone" {
   value       = var.zone
 }
 
+output "uploads_bucket_name" {
+  description = "GCS bucket name for resume and job description PDF uploads."
+  value       = google_storage_bucket.uploads.name
+}
+
+output "redis_instance_name" {
+  description = "Cloud Memorystore for Redis instance name backing the ARQ job queue."
+  value       = google_redis_instance.queue.name
+}
+
+output "worker_pool_name" {
+  description = "Cloud Run v2 Worker Pool name running the ARQ background worker."
+  value       = var.deploy_services ? google_cloud_run_v2_worker_pool.worker[0].name : null
+}
+
 output "external_secret_ids" {
-  description = "Secret Manager IDs whose values must be populated via gcloud before starting the voice agent."
+  description = "Secret Manager IDs whose values must be populated via gcloud before starting the worker and voice agent."
   value = {
     sarvam_api_key     = google_secret_manager_secret.sarvam_api_key.secret_id
+    firecrawl_api_key  = google_secret_manager_secret.firecrawl_api_key.secret_id
     livekit_url        = google_secret_manager_secret.livekit_url.secret_id
     livekit_api_key    = google_secret_manager_secret.livekit_api_key.secret_id
     livekit_api_secret = google_secret_manager_secret.livekit_api_secret.secret_id

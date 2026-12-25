@@ -45,6 +45,28 @@ resource "google_secret_manager_secret_version" "better_auth_secret" {
   secret_data = random_password.better_auth_secret.result
 }
 
+resource "google_secret_manager_secret" "redis_url" {
+  project   = var.project_id
+  secret_id = "${local.prefix}-redis-url"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret_version" "redis_url" {
+  secret = google_secret_manager_secret.redis_url.id
+  secret_data = format(
+    "redis://:%s@%s:%d/0",
+    google_redis_instance.queue.auth_string,
+    google_redis_instance.queue.host,
+    google_redis_instance.queue.port,
+  )
+}
+
 # --- External provider secret shells (values added out-of-band via gcloud so keys never enter tfstate) ---
 
 resource "google_secret_manager_secret" "sarvam_api_key" {
@@ -86,6 +108,18 @@ resource "google_secret_manager_secret" "livekit_api_key" {
 resource "google_secret_manager_secret" "livekit_api_secret" {
   project   = var.project_id
   secret_id = "${local.prefix}-livekit-api-secret"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret" "firecrawl_api_key" {
+  project   = var.project_id
+  secret_id = "${local.prefix}-firecrawl-api-key"
   labels    = local.labels
 
   replication {

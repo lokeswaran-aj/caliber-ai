@@ -13,6 +13,7 @@ locals {
 
   web_service_name = "${local.prefix}-web"
   api_service_name = "${local.prefix}-api"
+  worker_pool_name = "${local.prefix}-worker"
 
   # Cloud Run deterministic URLs eliminate circular dependencies between web and API
   # and act as fallback URLs when custom domains are not configured.

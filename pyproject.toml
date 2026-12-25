@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["apps/agent", "apps/api"]
+members = ["packages/caliber-shared", "apps/agent", "apps/api"]
 
 [tool.ruff]
 line-length = 100
@@ -9,10 +9,10 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["caliber_agent", "caliber_api"]
+known-first-party = ["caliber_shared", "caliber_agent", "caliber_api"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["apps/agent/tests", "apps/api/tests"]
+testpaths = ["packages/caliber-shared/tests", "apps/agent/tests", "apps/api/tests"]
 markers = ["live: tests that call live Sarvam LLM APIs"]

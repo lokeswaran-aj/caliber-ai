@@ -13,6 +13,7 @@ resolution-markers = [
 members = [
     "caliber-agent",
     "caliber-api",
+    "caliber-shared",
 ]
 
 [[package]]
@@ -283,6 +284,7 @@ version = "0.1.0"
 source = { editable = "apps/agent" }
 dependencies = [
     { name = "av" },
+    { name = "caliber-shared" },
     { name = "livekit-agents", extra = ["sarvam"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -299,6 +301,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = ">=19.1.0" },
+    { name = "caliber-shared", editable = "packages/caliber-shared" },
     { name = "livekit-agents", extras = ["sarvam"], specifier = ">=1.9.7" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
@@ -348,6 +351,29 @@ dev = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
+    { name = "ruff", specifier = ">=0.17.8" },
+]
+
+[[package]]
+name = "caliber-shared"
+version = "0.1.0"
+source = { editable = "packages/caliber-shared" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.14.4" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.8" },
 ]
 

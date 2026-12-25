@@ -2,6 +2,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { getSession } from "@/lib/session";
 import { Card, Chip, Separator } from "@heroui/react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BackendVerificationCard } from "./backend-verification-card";
 import { SignOutButton } from "./sign-out-button";
@@ -106,18 +107,26 @@ export default async function DashboardPage() {
           </h2>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Card variant="secondary">
+            <Card>
               <Card.Header className="flex-row items-center justify-between gap-2">
-                <Card.Title>Resume &amp; Job Description</Card.Title>
-                <Chip color="default" variant="soft" size="sm">
-                  Coming soon
+                <Card.Title>Resume &amp; Interview Setup</Card.Title>
+                <Chip color="accent" variant="soft" size="sm">
+                  Available
                 </Chip>
               </Card.Header>
-              <Card.Content>
+              <Card.Content className="space-y-4">
                 <p className="text-sm leading-relaxed text-muted">
-                  Upload your PDF resume and paste a target role description so
-                  interview questions adapt to your actual projects.
+                  Upload your PDF resume for structured Sarvam Document AI
+                  extraction so interview questions adapt to your real projects.
                 </p>
+                <div>
+                  <Link
+                    href="/interviews/new"
+                    className="inline-flex h-9 items-center justify-center rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
+                  >
+                    Start Resume Intake &rarr;
+                  </Link>
+                </div>
               </Card.Content>
             </Card>
 

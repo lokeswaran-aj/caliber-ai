@@ -17,7 +17,7 @@ from caliber_api.errors import (
     register_error_handlers,
 )
 from caliber_api.queue import JobQueue
-from caliber_api.routes import health, me
+from caliber_api.routes import health, me, resumes
 from caliber_shared.storage import ObjectStorage, StorageError
 
 logger = logging.getLogger("caliber_api")
@@ -79,3 +79,4 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(me.router)
+app.include_router(resumes.router)

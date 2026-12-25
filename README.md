@@ -53,5 +53,6 @@ uv run --package caliber-agent ruff format --check apps/agent/
 - [docs/intent/caliber-ai.md](./docs/intent/caliber-ai.md) — Problem statement, MVP scope, and non-goals
 - [docs/architecture.md](./docs/architecture.md) — System architecture and voice-AI design decisions
 - [docs/code-map.md](./docs/code-map.md) — File-by-file repository map
-- [spec/capability-map.md](./spec/capability-map.md) — Six-module build roadmap
+- [spec/capability-map.md](./spec/capability-map.md) — Seven-module vertical build roadmap
 - [spec/SPEC-voice-agent.md](./spec/SPEC-voice-agent.md) — Module 1 (`voice-agent`) specification
+- [spec/SPEC-web-auth-foundation.md](./spec/SPEC-web-auth-foundation.md) — Module 2 (`web-auth-foundation`) specification

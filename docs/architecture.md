@@ -1,37 +1,38 @@
 # System Architecture — Caliber AI
 
 > Living architecture reference designed so every feature has one obvious owner and one clear place in the repo.
+> Services, tables, and shared packages are introduced **strictly just-in-time** in the vertical slice that first uses them (see [capability-map.md](../spec/capability-map.md)).
 
 ## 1. Ownership & Boundaries
 
-| Component | Path | Owns | Does NOT Own |
-|---|---|---|---|
-| **Voice Agent** *(Module 1 — built first)* | `apps/agent` | LiveKit Agents worker, Sarvam STT/LLM/TTS, 3-phase interview handoffs & prompts, `RecorderIO` audio capture & local session export | Direct PostgreSQL access (reads static fixture in Module 1; calls `apps/api` internal HTTP hooks once API is added) |
-| **Shared Python** *(introduced in Module 2)* | `packages/caliber-shared` | Cross-service Pydantic contracts extracted from real Module 1 outputs + `ObjectStorage` bucket helper (GCS / `fake-gcs-server`) | Business logic, DB models |
-| **API & Worker** *(Modules 2–4)* | `apps/api` | PostgreSQL app tables (SQLAlchemy + Alembic), Redis ARQ jobs, Resume parsing, `sarvam-105b` planning & evaluation, user memory, LiveKit room tokens & dispatch | Live WebRTC voice loop |
-| **Web App** *(Modules 5–6)* | `apps/web` | Next.js App Router UI, HeroUI v3, Zustand store, Better Auth (`/api/auth/*`) + JWKS | App domain DB queries, LLM prompts, bucket writes |
+| Component | Path | Introduced In | Owns | Does NOT Own |
+|---|---|---|---|---|
+| **Voice Agent** | `apps/agent` | Module 1 (`voice-agent`) | LiveKit Agents worker, Sarvam STT/LLM/TTS, 3-phase interview handoffs & prompts, `RecorderIO` audio capture & session export | Direct PostgreSQL access (reads static fixture standalone; calls `apps/api` internal HTTP hooks starting in Modules 4–5) |
+| **Web App** | `apps/web` | Module 2 (`web-auth-foundation`) | Next.js App Router UI, Tailwind v4, HeroUI v3, Better Auth (`/api/auth/*`) + JWKS, browser LiveKit voice room & report UI | App domain DB queries, LLM prompts, bucket writes |
+| **API & Worker** | `apps/api` | Module 2 (`web-auth-foundation`; ARQ worker in Module 5) | FastAPI app, PostgreSQL app tables (SQLAlchemy + Alembic), JWKS JWT verification, resume parsing, `sarvam-105b` planning & evaluation, LiveKit room tokens & dispatch, Redis ARQ jobs | Live WebRTC voice loop, Better Auth tables |
+| **Shared Python** | `packages/caliber-shared` | Module 3 (`resume-jd-intake`) | Cross-service Pydantic contracts extracted from real Module 1 outputs + `ObjectStorage` bucket helper (GCS / `fake-gcs-server`) | Business logic, DB models |
 
-## 2. System Flow
+## 2. System Flow (Full V1 Target)
 
 ```
 Candidate Browser (apps/web)
   │
-  ├─ 1. Sign in via Better Auth (/api/auth/*) → receives session + short-lived JWT
-  ├─ 2. Upload Resume PDF + JD → apps/api (Bearer JWT verified via Better Auth JWKS)
+  ├─ 1. Sign in via Better Auth (/api/auth/*) → receives session + short-lived EdDSA JWT  [Module 2]
+  ├─ 2. Upload Resume PDF + JD → apps/api (Bearer JWT verified via Better Auth JWKS)      [Module 3]
   │     └─ stores PDF in bucket → Sarvam Document AI parses Markdown
-  │     └─ reads active user_memories → Sarvam 105B generates interview brief/plan JSON
-  ├─ 3. Click "Start Interview" → apps/api creates LiveKit room + dispatches agent → returns LiveKit token
-  ├─ 4. Live WebRTC audio ↔ LiveKit Cloud ↔ apps/agent
-  │     ├─ Agent loads interview brief (static fixture in Module 1; /internal/interviews/{id}/context in Module 2+)
+  │     └─ reads active user_memories [Module 6] → Sarvam 105B generates InterviewBrief JSON
+  ├─ 3. Click "Start Interview" → apps/api creates LiveKit room + dispatches agent → returns LiveKit token  [Module 4]
+  ├─ 4. Live WebRTC audio ↔ LiveKit Cloud ↔ apps/agent                                    [Modules 1 & 4]
+  │     ├─ Agent loads InterviewBrief (local fixture standalone; /internal/interviews/{id}/context in Module 4+)
   │     ├─ IntroAgent → TechnicalInterviewerAgent (advance_topic) → WrapUpAgent
   │     ├─ Pipeline: Sarvam STTRealtime (saaras:v4) → sarvam-105b-conversations → bulbul:v4-flash
   │     └─ RecorderIO records mixed user + agent audio on one absolute timeline
-  ├─ 5. Call ends (on_session_end):
-  │     ├─ Agent exports recorded audio + timestamped transcript JSON (local in Module 1; bucket + apps/api in Module 2+)
-  ├─ 6. apps/api saves transcript + enqueues Redis (ARQ) evaluation job
-  │     ├─ Pass 1 (sarvam-105b): Rubric scores, nudge/stuck counts, timestamped moments, ideal answers
-  │     └─ Pass 2 (sarvam-105b): Upsert user_memories (track repeated mistakes & mark resolved ones)
-  └─ 7. Report Page: plays recorded audio from bucket; clicking any transcript turn or mistake seeks to exact offset_sec
+  ├─ 5. Call ends (on_session_end):                                                       [Modules 1 & 5]
+  │     └─ Agent exports mono MP3 + timestamped transcript JSON (local in Module 1; bucket + /complete in Module 5)
+  ├─ 6. apps/api saves transcript + enqueues Redis (ARQ) evaluation job                   [Modules 5 & 6]
+  │     ├─ Pass 1 (sarvam-105b): Rubric scores, nudge/stuck counts, timestamped moments, ideal answers  [Module 5]
+  │     └─ Pass 2 (sarvam-105b): Upsert user_memories (track repeated mistakes & mark resolved ones)    [Module 6]
+  └─ 7. Report Page: plays recorded audio from bucket; clicking any transcript turn or mistake seeks to exact offset_sec  [Module 5]
 ```
 
 ## 3. Core Voice-AI Design Principles
@@ -49,27 +50,29 @@ Candidate Browser (apps/web)
    - Every `ChatMessage` records `started_speaking_at` and `stopped_speaking_at`.
    - Stored turn offsets: `offset_sec = max(0.0, started_speaking_at - audio_recording_started_at)`.
 
-## 4. Database Ownership (Introduced in Modules 2 & 5)
+## 4. Database Ownership (Added Strictly Just-in-Time)
 
-- **Managed by Better Auth (`apps/web`):** `user`, `session`, `account`, `verification`, `jwks`
-- **Managed by SQLAlchemy + Alembic (`apps/api`):**
-  1. `resumes` — uploaded PDF key, parsed Markdown, structured JSON
-  2. `interviews` — role, JD, status, `interview_plan_json`, LiveKit room, `audio_gcs_key`, `audio_started_at`, `duration_sec`
-  3. `transcript_turns` — `turn_index`, `speaker`, `content`, `start_offset_sec`, `end_offset_sec`, `topic_id`
-  4. `interview_events` — phase/topic boundary markers (`topic_start`, `topic_end`, `phase_change`) with `offset_sec`
-  5. `interview_reports` — overall score, hiring signal, summary, `nudge_count`, `stuck_count`, dimensions JSON, per-question reviews (with ideal answers & timestamps) JSON
-  6. `user_memories` — `topic`, `mistake_summary`, `expected_concept`, `status` (`active` / `improving` / `resolved`), `times_seen`, `last_interview_id`
+- **Managed by Better Auth (`apps/web`, introduced in Module 2):** `user`, `session`, `account`, `verification`, `jwks`
+- **Managed by SQLAlchemy + Alembic (`apps/api`, added only in the module that uses each table):**
+  1. `resumes` *(Module 3)* — uploaded PDF key, parsed Markdown, structured JSON
+  2. `interviews` *(Module 3, extended in Modules 4–5)* — role, JD, status, `interview_plan_json`, LiveKit room, `audio_gcs_key`, `audio_started_at`, `duration_sec`
+  3. `transcript_turns` *(Module 5)* — `turn_index`, `speaker`, `content`, `start_offset_sec`, `end_offset_sec`, `topic_id`
+  4. `interview_events` *(Module 5)* — phase/topic boundary markers (`topic_start`, `topic_end`, `phase_change`) with `offset_sec`
+  5. `interview_reports` *(Module 5)* — overall score, hiring signal, summary, `nudge_count`, `stuck_count`, dimensions JSON, per-question reviews (with ideal answers & timestamps) JSON
+  6. `user_memories` *(Module 6)* — `topic`, `mistake_summary`, `expected_concept`, `status` (`active` / `improving` / `resolved`), `times_seen`, `last_interview_id`
 
-> **Important Alembic Guard:** `apps/api/alembic/env.py` explicitly excludes Better Auth's tables from autogenerate so Alembic never touches auth tables.
+> **Important Alembic Guard (Module 2):** `apps/api/src/caliber_api/db.py` defines `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` (imported by `apps/api/alembic/env.py`) to exclude Better Auth's tables (`user`, `session`, `account`, `verification`, `jwks`) so Alembic never drops, creates, or alters auth tables — even when Module 3 adds FK references to `user.id` (`text`, not `uuid`). Always run Better Auth migrations before Alembic migrations on a fresh database.
+>
+> **Privacy / DPDP note (Module 3+):** Before storing candidate resumes and voice recordings for real users in Modules 3–5, add explicit consent and deletion handling aligned with India's DPDP Act.
 
 ## 5. Local Dev vs. GCP Production Parity
 
-| Concern | Local Dev (Docker Compose) | GCP Production |
-|---|---|---|
-| PostgreSQL | `postgres:16-alpine` | Cloud SQL for PostgreSQL |
-| Redis | `redis:7-alpine` | Memorystore / Redis container |
-| Object Bucket | `fsouza/fake-gcs-server` (`STORAGE_EMULATOR_HOST`) | Google Cloud Storage (`gs://...`) |
-| Web (`apps/web`) | `pnpm --filter web dev` | Cloud Run |
-| API + Worker (`apps/api`) | `uv run fastapi dev` + `uv run arq` | Cloud Run |
-| LiveKit Room | LiveKit Cloud (dev project) | LiveKit Cloud |
-| Voice Agent (`apps/agent`) | `lk agent dev apps/agent/src/caliber_agent/server.py` | GCP Compute Engine VM (or LiveKit Cloud Agents) |
+| Concern | Local Dev | GCP Production (Module 7) | Introduced In |
+|---|---|---|---|
+| PostgreSQL | Docker `postgres:16-alpine` | Cloud SQL for PostgreSQL | Module 2 |
+| Web (`apps/web`) | `pnpm --filter web dev` | Cloud Run | Module 2 |
+| API (`apps/api`) | `uv run --directory apps/api fastapi dev` | Cloud Run | Module 2 |
+| Object Bucket | Docker `fsouza/fake-gcs-server` (`STORAGE_EMULATOR_HOST`) | Google Cloud Storage (`gs://...`) | Module 3 |
+| LiveKit Room | LiveKit Cloud (dev project) | LiveKit Cloud | Modules 1 & 4 |
+| Voice Agent (`apps/agent`) | `lk agent dev apps/agent/src/caliber_agent/server.py` | GCP Compute Engine VM (or LiveKit Cloud Agents) | Module 1 |
+| Redis + Worker | Docker `redis:7-alpine` + `uv run --package caliber-api arq` | Memorystore / Redis + Cloud Run worker | Module 5 |

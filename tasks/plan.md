@@ -1,54 +1,66 @@
-# Implementation Plan: Voice Agent (Module 1)
+# Implementation Plan: Web App, Auth & Database Foundation (Module 2)
 
-Source spec: [spec/SPEC-voice-agent.md](../spec/SPEC-voice-agent.md)
+Source spec: [spec/SPEC-web-auth-foundation.md](../spec/SPEC-web-auth-foundation.md)  
+Previous module: Module 1 (`voice-agent`) shipped & pushed at `404959d`.
 
 ## Overview
 
-Build Caliber AI's core real-time English voice technical interviewer in `apps/agent` (inside our root `uv` workspace) without premature cross-service schema scaffolding. The interviewer uses LiveKit Agents and Sarvam AI (`saaras:v4` realtime STT, `sarvam-105b-conversations` LLM, `bulbul:v4-flash` TTS), runs a clean 3-phase handoff workflow (`Intro → Technical → WrapUp`) backed by code-owned state, records mixed call audio with exact turn timestamps, and exports real session reports locally to `.local_runs/<session_id>/`. Once live behavior and outputs are verified, Module 2 will extract shared cross-service contracts and wire FastAPI + GCS.
+Stand up Caliber AI's authenticated full-stack vertical foundation connecting Next.js (`apps/web`), Better Auth (email + password + EdDSA JWT/JWKS on PostgreSQL), and FastAPI (`apps/api` with async SQLAlchemy, Alembic, and stateless JWKS verification) over a single local Docker PostgreSQL database. Per our strict just-in-time rule, zero future domain tables (`resumes`, `interviews`, `transcript_turns`, `interview_events`, `interview_reports`, `user_memories`), zero `fake-gcs-server`, zero `redis`/ARQ, and zero `apps/agent` changes are introduced in this module.
 
 ## Architecture Decisions
 
-- **Agent-first, zero premature abstraction:** Root `pyproject.toml` defines a `uv` workspace with `members = ["apps/agent"]` only. No `packages/caliber-shared` until we've run a live session and inspected real LiveKit outputs.
-- **Package-manager-resolved versions:** Always add dependencies with `uv add` (never hand-pin versions) and inspect the installed SDK signatures directly.
-- **No live analytics tools:** Only flow-control tools (`start_technical_round`, `advance_topic`, `end_interview`) exist during the call to protect voice latency. Nudge/stuck counting and ideal-answer grading happen post-call in Module 4.
-- **Per-topic dynamic instructions:** `TechnicalInterviewerAgent` refreshes its system prompt via `update_instructions()` on each `advance_topic` call so the LLM sees only the active topic (small context = faster, sharper follow-ups).
-- **PII-safe fixture loading:** Committed `fixtures.py` contains a realistic, anonymized Full-Stack + AI Engineer fixture; a gitignored `.local_fixtures/brief.json` (built from your real Resume + JD) overrides it automatically during local runs.
-- **Live runtime verification:** Beyond `pytest` and `ruff`, verify the real agent end-to-end in chat mode via `lk agent debugger` before handing off to user voice testing in `console` / `dev` mode.
+- **Single shared `DATABASE_URL`:** Both `apps/web` (`pg.Pool`) and `apps/api` (SQLAlchemy + Alembic) read the same standard `postgresql://...` `DATABASE_URL` from repo-root `.env` (or container env in prod). `apps/api/src/caliber_api/config.py` normalizes `postgresql://` → `postgresql+psycopg://` internally so one `psycopg[binary]` driver serves both async FastAPI (`create_async_engine` with `connect_timeout`) and sync Alembic (`create_engine` passing URL in code, not `.ini`).
+- **Single repo-root `.env` for local dev:** `apps/web/src/lib/load-root-env.ts` calls Node's `process.loadEnvFile()` guarded by `existsSync` (non-overriding) and is imported first in both `next.config.ts` (so `NEXT_PUBLIC_API_URL` reaches the client bundle) and `src/lib/auth.ts` (so the `better-auth` CLI reads `DATABASE_URL` and `BETTER_AUTH_SECRET`). `auth.ts` omits `import "server-only"` so the CLI can execute it. `apps/api` reads repo-root `.env` natively via `pydantic-settings` (`env_ignore_empty=True`), with no `python-dotenv`.
+- **Stateless `EdDSA` JWKS verification:** Better Auth's `jwt()` plugin signs tokens with `EdDSA` (`Ed25519`, `iss`/`aud` = origin with no trailing slash) and exposes `/api/auth/jwks`. FastAPI stores URLs as `str` with `.rstrip("/")` and parses `API_CORS_ORIGINS` with `Annotated[list[str], NoDecode]`. `get_current_user` is a plain `def` (threadpool-executed, non-blocking) using `PyJWKClient(jwks_url, timeout=5, lifespan=300)` (no unbounded `cache_keys=True`), requiring `["exp", "iss", "aud", "sub"]`, mapping `PyJWKClientConnectionError` → `503` and `PyJWTError` → `401`.
+- **Strict DB ownership & Module 3-safe Alembic guard:** Better Auth (`auth` devDependency CLI) owns `user`, `session`, `account`, `verification`, and `jwks` (`user.id` is `text`). `caliber_api/db.py` defines `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object`, imported by both `alembic/env.py` and `test_alembic.py`.
+- **CORS-safe consistent error envelopes:** Starlette `HTTPException` and `RequestValidationError` handlers + an inner middleware converting unhandled 500s to `{ "error": { "code", "message" } }` added *before* `CORSMiddleware` so CORS headers are always attached even on 500 responses.
+- **Official HeroUI v3 + Tailwind v4 + pnpm 12 workspace:** Scaffold Next.js with `--skip-install`, remove any nested `apps/web/pnpm-workspace.yaml`, place `allowBuilds` in root `pnpm-workspace.yaml` and `packageManager` in root `package.json`, import `@import "tailwindcss";` before `@import "@heroui/styles";`, and use `next/link` for client navigation.
+- **Secure server-side dashboard guard:** `dashboard/page.tsx` calls `auth.api.getSession({ headers: await headers() })` and `redirect("/sign-in")` directly on the server (never a cookie-only proxy check).
 
-## Task List
+## Dependency Order & Task List
 
-See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification steps, and file lists.
+See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification commands, and file lists.
 
-### Phase 1: Workspace Bootstrap
-- [x] Task 1: Bootstrap root `uv` workspace, `.gitignore`, `.env.example`, and `apps/agent` package with latest stable dependencies via `uv add`
+### Phase 1: Infrastructure & Workspace Setup
+- [ ] Task 1: Add Docker PostgreSQL (`127.0.0.1:5432`), root `pnpm` workspace (`allowBuilds` + `packageManager`), `.gitignore` Next.js entries, and append local env vars to `.env.example` / `.env`
 
-### Phase 2: Agent State, Fixtures, and Prompting (The Core Craft)
-- [x] Task 2: Add `apps/agent` config, lightweight `InterviewBrief` model, PII-free public fixture + gitignored `.local_fixtures/brief.json` (from your real Resume + JD), and code-owned `InterviewState` with unit tests
-- [x] Task 3: Write `prompts.py` and 3-phase `agents.py` (`IntroAgent`, `TechnicalInterviewerAgent`, `WrapUpAgent`) with LiveKit workflow turn tests
+### Phase 2: FastAPI Backend, Database & JWKS Verification (`apps/api`)
+- [ ] Task 2a: Bootstrap `apps/api` package in `uv` workspace (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`), `config.py`, `db.py`, CORS-safe `errors.py`, `GET /health`, and `test_health.py`
+- [ ] Task 2b: Add `alembic` (sync template, `script_location = %(here)s/alembic`), `BETTER_AUTH_TABLES` `include_name` + `include_object` guards in `db.py`, initial empty baseline migration, and `test_alembic.py`
+- [ ] Task 3: Add `pyjwt[crypto]`, Better Auth `EdDSA` JWKS verifier (`auth.py`), protected `GET /api/me`, and full Ed25519 token tests (`test_auth.py`)
 
-### Checkpoint: Agent Logic & Prompts Review
-- [x] Walk through `state.py`, `prompts.py`, and `agents.py` together before wiring live audio
+### Checkpoint: Backend Foundation Verified
+- [ ] Postgres container healthy, Alembic `upgrade head` succeeds cleanly
+- [ ] `apps/api` pytest (`test_health`, `test_alembic`, `test_auth`), `ruff check`, `ruff format --check`, and `apps/agent` offline tests all pass
 
-### Phase 3: Live Sarvam + LiveKit Runtime, Recording & Real Session Verification
-- [x] Task 4: Implement `recording.py` (SessionReport → timestamped transcript/events JSON + centered mono MP3 downmix with raw-copy fallback) with unit tests
-- [x] Task 5: Wire `server.py` and `__main__.py` (Sarvam STTRealtime/LLM/TTS, Silero VAD + `TurnDetector(version="v1-mini")`, `prewarm()`, local-only `RecorderIO` with `record=False`, `on_session_end`), create `docs/code-map.md`, verify live in chat mode via `lk agent debugger`, and verify live voice sessions in `console` / `dev` mode
+### Phase 3: Next.js Web App, HeroUI v3 & Better Auth (`apps/web`)
+- [ ] Task 4: Scaffold `apps/web` (Next.js App Router, Tailwind v4, HeroUI v3, `typecheck` script), wire `load-root-env.ts` + Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()`, `-D auth` CLI), run Better Auth DB migrate + `alembic check`, and prove real `/api/auth/token` → FastAPI `/api/me` `200 OK` round-trip via curl
+- [ ] Task 5: Build Auth & Dashboard UI (`/`, `/sign-in`, `/sign-up`, `api-client.ts`, server-guarded `/dashboard` calling FastAPI `GET /api/me` via Better Auth JWT, Sign Out)
 
-### Checkpoint: Module 1 Complete
-- [x] All pytest suites and `ruff check` / `ruff format --check` pass
-- [x] `lk agent debugger` multi-turn chat session runs end-to-end with verified tool calls, handoffs, and `.local_runs/` export
-- [x] Live `console` / `dev` voice sessions conduct a full Resume+JD+memory technical round and write centered mono `recording.mp3` + synced `session_export.json` to `.local_runs/`
-- [x] `docs/code-map.md` maps every file in the repo
+### Checkpoint: Full-Stack Static & Build Checks
+- [ ] `pnpm --filter web typecheck`, `lint`, and `build` pass with zero errors
+- [ ] Better Auth 5 tables + `alembic_version` exist in Postgres with zero Alembic autogenerate drift
+
+### Phase 4: Live End-to-End Verification & Docs
+- [ ] Task 6: Run live full-stack browser verification (`Sign Up → /dashboard → FastAPI /api/me 200 OK → Sign Out → redirect → Sign In`) and update `docs/code-map.md` & `README.md`
+
+### Checkpoint: Module 2 (`web-auth-foundation`) Complete
+- [ ] All API tests, Agent offline tests, lint/format checks, and Next.js build pass
+- [ ] Live browser E2E flow verified with zero console or CORS errors
+- [ ] Clean atomic commits ready for review/push
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| `session.start(record={"audio": True})` defaults `transcript`/`traces`/`logs` to `True` and uploads to LiveKit Cloud observability | High | **Resolved:** Pass `record=False` and attach a local-only `RecorderIO` directly before the opening greeting (`_attach_local_recorder`), finalizing it in `on_session_end()`. Works identically in `dev`, `console`, and self-hosted `start` with zero Cloud uploads. |
-| Installed `livekit-agents` or `livekit-plugins-sarvam` signature differences in latest release | Med | Inspect installed module signatures in Task 1 and verify against `lk docs` / Sarvam docs before writing `server.py`. |
-| `sarvam-105b-conversations` tool-calling quirks on handoffs | Med | Keep tool signatures minimal (0–1 string arg), write clear docstrings, and test live with `lk agent debugger` as well as pytest turn tests. |
-| Personal PII accidentally committed in fixtures | High | Gitignore `.local_fixtures/` and `.local_runs/` in Task 1 BEFORE generating `.local_fixtures/brief.json`; check `git status` before every commit. |
-| Audio silence cutoff while candidate pauses to think | Med | Tune Sarvam VAD silence and endpointing settings and validate during live `console` run. |
+| Better Auth `jwt()` defaults to `EdDSA` (`Ed25519`), not `RS256`, and signs `iss`/`aud` without trailing slash | High | Use `pyjwt[crypto]` with `algorithms=["EdDSA"]`, `str.rstrip("/")` URLs, `options={"require": ["exp", "iss", "aud", "sub"]}`, unit tests stubbing `PyJWKClient.fetch_data`, and a live curl token check in Task 4. |
+| `PyJWKClient` uses blocking `urllib` and raises non-`InvalidTokenError` exceptions | High | Define `get_current_user` as plain `def` (FastAPI threadpool), set `timeout=5`, drop unbounded `cache_keys=True`, and map `PyJWKClientConnectionError` → `503` and `PyJWTError` → `401`. |
+| Alembic autogenerate drops or recreates Better Auth tables (now or in Module 3 with FKs) | High | Define `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` in `caliber_api/db.py`, test both directly in `test_alembic.py`, and run `alembic check` after Better Auth migrate in Task 4. |
+| Unhandled FastAPI 500s surface as browser CORS errors | Med | Convert unhandled exceptions to JSON envelope in a middleware added before `CORSMiddleware`, and verify in `test_health.py` with an `Origin` header. |
+| `create-next-app` creates nested `pnpm-workspace.yaml` / pnpm 12 fails with `ERR_PNPM_IGNORED_BUILDS` | Med | Scaffold with `--skip-install`, delete nested workspace file, declare `allowBuilds` at root `pnpm-workspace.yaml` and `packageManager` at root `package.json`. |
+| Next.js `next dev` / `better-auth` CLI missing repo-root `.env` | Med | Use Node's `process.loadEnvFile()` in `src/lib/load-root-env.ts` imported first by both `next.config.ts` and `src/lib/auth.ts` (without `import "server-only"`). |
+| `better-auth` package ships no CLI binary | High | Install `auth` as a devDependency in `apps/web` (`pnpm --filter web add -D auth`) so `pnpm --filter web exec better-auth migrate --yes` works. |
 
 ## Open Questions
 
-None — all spec questions are resolved. Proceeding slice-by-slice with discuss → build → test → review.
+None — spec and architecture review findings are incorporated. Ready to begin Task 1 upon approval.

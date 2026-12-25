@@ -1,148 +1,232 @@
-# Tasks: Voice Agent (Module 1)
+# Tasks: Web App, Auth & Database Foundation (Module 2)
 
-> Linked plan: [tasks/plan.md](./plan.md) | Source spec: [spec/SPEC-voice-agent.md](../spec/SPEC-voice-agent.md)
+> Linked plan: [tasks/plan.md](./plan.md) | Source spec: [spec/SPEC-web-auth-foundation.md](../spec/SPEC-web-auth-foundation.md)
 
-## Task 1: Bootstrap `apps/agent` workspace & install latest dependencies
+## Task 1: Add Docker PostgreSQL & root workspace configuration
 
-**Description:** Set up the root Python `uv` workspace (`pyproject.toml`, `.gitignore`, `.env.example`) and minimal `apps/agent` package, install the latest stable dependencies via `uv add` (never hand-pinning versions), and verify resolved versions and Sarvam plugin imports in Python.
+**Description:** Add `docker-compose.yml` running `postgres:16-alpine` bound to `127.0.0.1:5432` with a healthcheck and persistent volume, create root `pnpm-workspace.yaml` (including `allowBuilds` for pnpm 12 `strictDepBuilds`) and root `package.json` (`packageManager` + convenience scripts), add `next-env.d.ts` and `*.tsbuildinfo` to `.gitignore`, and document the new local env vars in `.env.example` (appending local defaults to `.env` without overwriting existing keys).
 
 **Acceptance criteria:**
-- [x] `.gitignore` excludes `.env`, `.venv/`, `.local_runs/`, `.local_fixtures/`, `__pycache__/`, `node_modules/`, `.next/`.
-- [x] `.env.example` documents `SARVAM_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `SARVAM_TTS_SPEAKER`, and optional `INTERVIEW_FIXTURE_PATH`.
-- [x] Root `pyproject.toml` configures a `uv` workspace with `members = ["apps/agent"]` plus `ruff` and `pytest` settings.
-- [x] Dependencies added via `uv add`: `livekit-agents[sarvam]`, `python-dotenv`, `pydantic-settings`, and dev deps `pytest`, `pytest-asyncio`, `ruff`.
-- [x] Runtime Python check confirms resolved versions and clean imports of `livekit.agents` and `livekit.plugins.sarvam` (`STTRealtime`, `LLM`, `TTS`).
+- [ ] `docker-compose.yml` defines only `postgres:16-alpine` (no `fake-gcs-server` or `redis` yet), bound to `127.0.0.1:5432:5432`, with `pg_isready` healthcheck.
+- [ ] `pnpm-workspace.yaml` configures `packages: ["apps/*"]` and root `allowBuilds` (`sharp: false`, `unrs-resolver: false`); root `package.json` specifies `packageManager`.
+- [ ] `.gitignore` excludes `next-env.d.ts` and `*.tsbuildinfo` in addition to `.env`, `.env.*`, `.next/`, etc.
+- [ ] `.env.example` documents `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_JWKS_URL`, `NEXT_PUBLIC_API_URL`, and `API_CORS_ORIGINS`; existing `.env` keys (`SARVAM_API_KEY`, `LIVEKIT_*`) are preserved untouched.
+- [ ] `docker compose up -d --wait postgres` succeeds cleanly.
 
 **Verification:**
-- [x] Runtime import & version check via `uv run --package caliber-agent python -c ...`
-- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [ ] `docker compose up -d --wait postgres && docker compose ps` shows `postgres` healthy on `127.0.0.1:5432`
+- [ ] `git status` confirms `.env` stays gitignored
 
 **Dependencies:** None
 
 **Files likely touched:**
-- `.gitignore`
+- `docker-compose.yml`
+- `pnpm-workspace.yaml`
+- `package.json`
 - `.env.example`
-- `pyproject.toml`
-- `uv.lock`
-- `apps/agent/pyproject.toml`
-- `apps/agent/src/caliber_agent/__init__.py`
+- `.gitignore`
 
-**Estimated scope:** Small (5–6 files)
+**Estimated scope:** Small (5 files)
 
 ---
 
-## Task 2: Add `apps/agent` config, fixtures, and code-owned `InterviewState`
+## Task 2a: Bootstrap `apps/api` package, DB connection, CORS-safe errors & `GET /health`
 
-**Description:** Create `apps/agent` settings (`config.py`), a lightweight `InterviewBrief` model + PII-free public Full-Stack + AI Engineer fixture (`fixtures.py`) that auto-loads a gitignored `.local_fixtures/brief.json` (tailored from your real Resume + JD + 1 sample past mistake), and the pure Python `InterviewState` dataclass (`state.py`) tracking phase, topic index, topic timing, and boundary events.
+**Description:** Create `apps/api/pyproject.toml`, register `apps/api` in root `pyproject.toml` (`[tool.uv.workspace]`, `known-first-party`, and `testpaths`), install core dependencies via `uv add` (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`, plus dev deps `pytest`, `pytest-asyncio`, `httpx`, `ruff`), and implement `config.py` (shared `DATABASE_URL` normalization, `env_ignore_empty=True`, `str.rstrip("/")` URLs, `NoDecode` comma-split CORS origins), `db.py` (async engine with `connect_timeout`, `Base`, `get_db_session`), `errors.py` (Starlette `HTTPException`, `RequestValidationError`, and inner 500 JSON middleware wrapped by `CORSMiddleware`), `routes/health.py`, `main.py`, and `test_health.py`.
 
 **Acceptance criteria:**
-- [x] `fixtures.py` loads `.local_fixtures/brief.json` if present (gitignored, zero PII committed) and cleanly falls back to a realistic anonymized SWE/AI fixture otherwise.
-- [x] `InterviewState` advances cleanly across `intro → topic 1..N → wrap_up`, logs topic boundary events with timestamps, and reports elapsed topic time so prompts can guide pacing.
-- [x] Pure unit tests verify state progression, wrap-up boundary, and elapsed-time helpers without needing network access.
+- [ ] `apps/api/pyproject.toml` sets `[tool.fastapi] entrypoint = "caliber_api.main:app"` and resolves all deps via `uv add` (no `python-dotenv`, no `pyjwt` yet).
+- [ ] `config.py` normalizes `postgresql://` → `postgresql+psycopg://`, strips trailing slashes on auth URLs, splits comma-separated `API_CORS_ORIGINS`, and ignores empty env vars so blank `BETTER_AUTH_JWKS_URL=` falls back cleanly.
+- [ ] `errors.py` formats Starlette 404/405, FastAPI 422, and unhandled 500s into `{ "error": { "code", "message", "details?" } }`, with CORS headers still present on 500 responses.
+- [ ] `GET /health` runs `SELECT 1` with a bounded `connect_timeout` (`200` ok, `503` degraded).
+- [ ] `test_health.py` passes (covering 200 ok, 503 DB failure, 404 error envelope, and 500 error envelope with `Origin` CORS header).
 
 **Verification:**
-- [x] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_state.py -v`
-- [x] Runtime fixture loader smoke check via `uv run --package caliber-agent python -c ...`
-- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
-- [x] Privacy check: `git status` confirms `.local_fixtures/brief.json` is ignored
+- [ ] `uv run --package caliber-api pytest apps/api/tests/test_health.py -v`
+- [ ] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
 
 **Dependencies:** Task 1
 
 **Files likely touched:**
-- `apps/agent/src/caliber_agent/config.py`
-- `apps/agent/src/caliber_agent/fixtures.py`
-- `apps/agent/src/caliber_agent/state.py`
-- `apps/agent/tests/test_state.py`
-- `.local_fixtures/brief.json` *(gitignored)*
+- `pyproject.toml`
+- `uv.lock`
+- `apps/api/pyproject.toml`
+- `apps/api/src/caliber_api/__init__.py`
+- `apps/api/src/caliber_api/config.py`
+- `apps/api/src/caliber_api/db.py`
+- `apps/api/src/caliber_api/errors.py`
+- `apps/api/src/caliber_api/routes/__init__.py`
+- `apps/api/src/caliber_api/routes/health.py`
+- `apps/api/src/caliber_api/main.py`
+- `apps/api/tests/conftest.py`
+- `apps/api/tests/test_health.py`
 
-**Estimated scope:** Medium (4–5 files)
+**Estimated scope:** Medium (backend package bootstrap — small single-purpose files)
 
 ---
 
-## Task 3: Build `prompts.py` and 3-phase `agents.py` with workflow tests
+## Task 2b: Wire Alembic (sync template + Better Auth guards) & initial baseline
 
-**Description:** Write crisp, voice-native interviewer prompts (`prompts.py`) encoding calibrated senior-engineer nudging behavior (short spoken turns, no spoken markdown, push past vague answers, probe remembered past mistakes) and implement `IntroAgent`, `TechnicalInterviewerAgent` (with `advance_topic` refreshing per-topic instructions), and `WrapUpAgent` (`agents.py`), verified by automated LiveKit agent tests.
+**Description:** Add `alembic` via `uv add --package caliber-api alembic`, define `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` in `caliber_api/db.py`, configure `apps/api/alembic.ini` (`script_location = %(here)s/alembic`) and sync `apps/api/alembic/env.py` (passing `settings.sqlalchemy_database_url` directly to `create_engine`, never through `.ini`), create an empty initial baseline migration, apply it to Docker Postgres, and add `test_alembic.py`.
 
 **Acceptance criteria:**
-- [x] `prompts.py` exposes readable, well-structured prompt builders for Intro, Technical (scoped to the active topic + nudging playbook + optional memory probe), and WrapUp.
-- [x] `IntroAgent` hands off to `TechnicalInterviewerAgent` via `start_technical_round`.
-- [x] `TechnicalInterviewerAgent.advance_topic` updates `InterviewState`, refreshes instructions to the next topic, and hands off to `WrapUpAgent` after the final topic.
-- [x] Automated tests verify handoffs, instruction updates, and an off-topic/guard path.
+- [ ] `caliber_api/db.py` exports `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` excluding `user`, `session`, `account`, `verification`, and `jwks` while permitting app tables.
+- [ ] `apps/api/alembic/env.py` imports both filters from `caliber_api.db`, registers both `include_name` and `include_object`, and reads the URL directly from `get_settings().sqlalchemy_database_url`.
+- [ ] `alembic -c apps/api/alembic.ini upgrade head` and `alembic -c apps/api/alembic.ini check` succeed against local Docker Postgres with zero domain tables created.
+- [ ] `test_alembic.py` imports and tests both `alembic_include_name` and `alembic_include_object` cleanly without invoking Alembic runtime globals.
 
 **Verification:**
-- [x] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_workflow.py -v`
-- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+- [ ] `uv run --package caliber-api pytest apps/api/tests/test_alembic.py -v`
+- [ ] `uv run --package caliber-api ruff check apps/api/`
 
-**Dependencies:** Task 2
+**Dependencies:** Task 2a
 
 **Files likely touched:**
-- `apps/agent/src/caliber_agent/prompts.py`
-- `apps/agent/src/caliber_agent/agents.py`
-- `apps/agent/tests/test_workflow.py`
+- `apps/api/pyproject.toml`
+- `uv.lock`
+- `apps/api/src/caliber_api/db.py`
+- `apps/api/alembic.ini`
+- `apps/api/alembic/env.py`
+- `apps/api/alembic/versions/*_initial_baseline.py`
+- `apps/api/tests/test_alembic.py`
 
-**Estimated scope:** Small–Medium (3 files)
-
----
-
-## Checkpoint: Agent Logic & Prompts Review
-- [x] All unit and workflow tests pass
-- [x] Walk through `state.py`, `prompts.py`, and `agents.py` with the user so every prompt & handoff is clear
+**Estimated scope:** Small–Medium (5–6 files)
 
 ---
 
-## Task 4: Implement `recording.py` (SessionReport → timestamped export + mono MP3 audio)
+## Task 3: Add Better Auth `EdDSA` JWKS verifier & protected `GET /api/me`
 
-**Description:** Build `recording.py` to convert LiveKit's `SessionReport` (`chat_history`, per-message `started_speaking_at`/`stopped_speaking_at`, `audio_recording_path`, `audio_recording_started_at`) plus `InterviewState` events into a clean timestamped `session_export.json` and downmix the recorded stereo OGG audio into centered mono `recording.mp3` (with raw-copy fallback on decode error) inside `.local_runs/<session_id>/`.
+**Description:** Install `pyjwt[crypto]` via `uv add --package caliber-api "pyjwt[crypto]"`, implement `apps/api/src/caliber_api/auth.py` with a sync `def get_current_user` dependency (so FastAPI executes blocking `PyJWKClient` fetches in its threadpool, with `timeout=5`, `lifespan=300`, no `cache_keys=True`, `algorithms=["EdDSA"]`, `options={"require": ["exp", "iss", "aud", "sub"]}`, mapping `PyJWKClientConnectionError` → `503` and `PyJWTError` → `401`), expose `GET /api/me` in `routes/me.py`, and add thorough Ed25519 tests in `test_auth.py`.
 
 **Acceptance criteria:**
-- [x] Computes `start_offset_sec` and `end_offset_sec` relative to `audio_recording_started_at` (clamped `>= 0.0`, graceful fallback when metrics are absent).
-- [x] Downmixes recorded stereo audio into centered mono `recording.mp3` (48 kHz / 64 kbps via PyAV, with guarded raw-copy fallback) and writes pretty-printed `session_export.json` into `.local_runs/<session_id>/`.
-- [x] Unit tests cover normal multi-turn sessions, missing audio fallback, and offset math accuracy.
+- [ ] `get_current_user` is a plain `def` using `PyJWKClient(timeout=5, lifespan=300)` without `cache_keys=True`.
+- [ ] `GET /api/me` returns `200` `{"user_id", "email", "name"}` (with `user_id` from `sub`) for valid `EdDSA` tokens.
+- [ ] Returns `401 UNAUTHORIZED` for missing/malformed header, expired token, wrong signature, wrong algorithm, wrong `iss`, wrong `aud`, missing `sub`, and unknown `kid`; returns `503 SERVICE_UNAVAILABLE` when JWKS fetch cannot connect.
+- [ ] `test_auth.py` generates an ephemeral Ed25519 keypair and stubs `PyJWKClient.fetch_data` so real `kid` lookup and signature verification are exercised.
 
 **Verification:**
-- [x] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_recording.py -v`
-- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [ ] `uv run --package caliber-api pytest apps/api/tests -v`
+- [ ] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
+- [ ] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
 
-**Dependencies:** Task 2
+**Dependencies:** Task 2a
 
 **Files likely touched:**
-- `apps/agent/src/caliber_agent/recording.py`
-- `apps/agent/tests/test_recording.py`
+- `apps/api/pyproject.toml`
+- `uv.lock`
+- `apps/api/src/caliber_api/auth.py`
+- `apps/api/src/caliber_api/routes/me.py`
+- `apps/api/src/caliber_api/main.py`
+- `apps/api/tests/conftest.py`
+- `apps/api/tests/test_auth.py`
 
-**Estimated scope:** Small (2 files)
+**Estimated scope:** Small–Medium (5–6 files)
 
 ---
 
-## Task 5: Wire `server.py` + `__main__.py` (Sarvam + LiveKit + local RecorderIO), live test & `docs/code-map.md`
+## Checkpoint: Backend Foundation Verified
+- [ ] Docker PostgreSQL healthy & Alembic baseline applied
+- [ ] All `apps/api` tests (`test_health`, `test_alembic`, `test_auth`), `ruff`, and `apps/agent` offline tests pass
 
-**Description:** Connect the verified Sarvam pipeline (`STTRealtime` `saaras:v4` with `keyterms`, `sarvam-105b-conversations`, `bulbul:v4-flash` + `prewarm()`), local Silero VAD + pinned `TurnDetector(version="v1-mini")`, local-only `RecorderIO` (`record=False`, zero Cloud observability uploads), and non-blocking `on_session_end` export in `server.py` and `__main__.py`. Create `docs/code-map.md` mapping every file in the repository, then verify end-to-end via `lk agent debugger` and live `console` / `dev` voice tests.
+---
+
+## Task 4: Scaffold `apps/web` (Next.js + Tailwind v4 + HeroUI v3), wire Better Auth & prove live JWT contract
+
+**Description:** Scaffold Next.js App Router (TypeScript + Tailwind v4) in `apps/web` with `--skip-install` (deleting any nested `apps/web/pnpm-workspace.yaml`), install `@heroui/react`, `@heroui/styles`, `better-auth`, `pg`, `@types/pg`, and devDependency `auth` via `pnpm add`, add `"typecheck": "next typegen && tsc --noEmit"`, configure `globals.css` (`@import "tailwindcss";` strictly before `@import "@heroui/styles";`), create `src/lib/load-root-env.ts` (`process.loadEnvFile()` guarded by `existsSync`, imported first by both `next.config.ts` and `src/lib/auth.ts`), wire Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()` last, no `"server-only"`), run Better Auth DB migrate + `alembic check`, and prove the real `Better Auth → /api/auth/token → FastAPI /api/me` contract live via curl.
 
 **Acceptance criteria:**
-- [x] `python -m caliber_agent --help` runs cleanly and supports `console`, `dev`, and `start` subcommands.
-- [x] `tts.prewarm()` runs inside the job entrypoint, and `STTRealtime` passes technical `keyterms` from the loaded brief.
-- [x] `on_session_end` writes both playable centered mono `recording.mp3` (via local-only `RecorderIO`, with `record=False`) and `session_export.json` to `.local_runs/<session_id>/`.
-- [x] `docs/code-map.md` lists every file with a 1-line responsibility summary.
+- [ ] Single root `pnpm-workspace.yaml` + `pnpm-lock.yaml` install cleanly under pnpm 12 (`strictDepBuilds` satisfied).
+- [ ] `apps/web/src/lib/load-root-env.ts` loads repo-root `.env` without overriding existing env vars and is imported first in `next.config.ts` and `src/lib/auth.ts`.
+- [ ] `pnpm --filter web exec better-auth migrate --yes` creates `user`, `session`, `account`, `verification`, and `jwks` cleanly in Docker Postgres.
+- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini check` reports zero drift against Better Auth's 5 tables.
+- [ ] Live curl smoke test (sign up with cookie jar → `GET /api/auth/token` → `GET http://localhost:8000/api/me` with `Authorization: Bearer <jwt>`) returns `200 OK` with the signed-up user's `user_id` and `email`.
 
 **Verification:**
-- [x] All tests pass: `uv run --package caliber-agent pytest apps/agent/tests -v`
-- [x] Lint & format clean: `uv run --package caliber-agent ruff check apps/agent/` and `ruff format --check apps/agent/`
-- [x] Automated live verification: run `lk agent debugger` through `Intro → Technical → WrapUp` → inspect tool calls, logs, and `.local_runs/<session_id>/session_export.json`.
-- [x] Live voice verification (user): run `lk agent console apps/agent/src/caliber_agent/server.py` (and `lk agent dev`), play back `recording.mp3`, and inspect `session_export.json` timestamps.
+- [ ] `pnpm --filter web exec better-auth migrate --yes`
+- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+- [ ] Live curl check against `:3000` + `:8000` returning `200 OK` from `/api/me`
+- [ ] `pnpm --filter web typecheck && pnpm --filter web lint`
 
-**Dependencies:** Task 3, Task 4
+**Dependencies:** Task 1, Task 2b, Task 3
 
 **Files likely touched:**
-- `apps/agent/src/caliber_agent/server.py`
-- `apps/agent/src/caliber_agent/__main__.py`
+- `pnpm-lock.yaml`
+- `apps/web/package.json`
+- `apps/web/next.config.ts`
+- `apps/web/eslint.config.mjs`
+- `apps/web/postcss.config.mjs`
+- `apps/web/tsconfig.json`
+- `apps/web/src/app/globals.css`
+- `apps/web/src/app/layout.tsx`
+- `apps/web/src/lib/load-root-env.ts`
+- `apps/web/src/lib/auth.ts`
+- `apps/web/src/lib/auth-client.ts`
+- `apps/web/src/app/api/auth/[...all]/route.ts`
+
+**Estimated scope:** Medium (Next.js scaffold + Better Auth setup)
+
+---
+
+## Task 5: Build Auth pages (`/`, `/sign-in`, `/sign-up`) & server-guarded `/dashboard` wired to FastAPI `/api/me`
+
+**Description:** Build a clean, cohesive Caliber AI UI using HeroUI v3 components (verified against HeroUI v3 MCP component docs) and `next/link` for client navigation: a crisp landing page (`/`), email + password `/sign-in` and `/sign-up` pages with validation and clear error feedback, a typed `src/lib/api-client.ts` that fetches a Better Auth JWT via `authClient.token()` and attaches `Authorization: Bearer`, and a Server Component-guarded `/dashboard` (`auth.api.getSession({ headers: await headers() })` → `redirect("/sign-in")`) that verifies live identity against FastAPI `GET /api/me` and supports Sign Out.
+
+**Acceptance criteria:**
+- [ ] `dashboard/page.tsx` enforces authentication on the server via `auth.api.getSession({ headers: await headers() })` and redirects unauthenticated visitors to `/sign-in`; `/sign-in` and `/sign-up` redirect authenticated visitors to `/dashboard`.
+- [ ] `/sign-up` creates a real account in Postgres and redirects to `/dashboard`; `/sign-in` authenticates an existing account and redirects to `/dashboard`.
+- [ ] `src/lib/api-client.ts` obtains a Better Auth JWT via `authClient.token()` and sends `Authorization: Bearer` to `${NEXT_PUBLIC_API_URL}/api/me`.
+- [ ] `/dashboard` renders account details, live FastAPI `/api/me` verification status, and a working Sign Out button.
+- [ ] `pnpm --filter web typecheck`, `lint`, and `build` all pass cleanly.
+
+**Verification:**
+- [ ] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build`
+
+**Dependencies:** Task 4
+
+**Files likely touched:**
+- `apps/web/src/lib/api-client.ts`
+- `apps/web/src/app/page.tsx`
+- `apps/web/src/app/sign-in/page.tsx`
+- `apps/web/src/app/sign-up/page.tsx`
+- `apps/web/src/app/dashboard/page.tsx`
+- `apps/web/src/app/dashboard/dashboard-client.tsx`
+
+**Estimated scope:** Medium (6 files)
+
+---
+
+## Checkpoint: Full-Stack Static & Build Checks
+- [ ] `pnpm --filter web typecheck`, `lint`, and `build` pass
+- [ ] `apps/api` tests & lint pass; `apps/agent` offline tests pass
+
+---
+
+## Task 6: Live full-stack browser verification & update docs
+
+**Description:** Start Docker Postgres, FastAPI (`uv run --directory apps/api fastapi dev`), and Next.js (`pnpm --filter web dev`) together and verify the complete user flow live in a real browser (unauthenticated redirect, Sign Up, `/dashboard` live `GET http://localhost:8000/api/me` `200 OK` with zero CORS/console errors, Sign Out, redirect, Sign In). Update `docs/code-map.md` and `README.md` with all new files and local run commands.
+
+**Acceptance criteria:**
+- [ ] Live `GET http://localhost:8000/health` returns `200 {"status": "ok", "database": "ok"}`.
+- [ ] Live browser flow completes Sign Up → `/dashboard` (displaying live FastAPI-verified user ID & email from `/api/me`) → Sign Out → `/dashboard` redirect to `/sign-in` → Sign In, with zero console errors or CORS failures.
+- [ ] `docs/code-map.md` documents every new file in `apps/api`, `apps/web`, and root config; `README.md` documents how to start Postgres, API, and Web locally.
+
+**Verification:**
+- [ ] Live browser & HTTP verification against running `:3000` and `:8000` servers
+- [ ] Final regression sweep: `apps/api` pytest + ruff, `apps/agent` offline pytest + ruff, `apps/web` typecheck + lint + build
+
+**Dependencies:** Task 5
+
+**Files likely touched:**
 - `docs/code-map.md`
+- `README.md`
 
-**Estimated scope:** Small (3 files)
+**Estimated scope:** Small (2 files + live verification)
 
 ---
 
-## Checkpoint: Module 1 (`voice-agent`) Complete
-- [x] All tests and lint pass
-- [x] `lk agent debugger` live run passes end-to-end
-- [x] Live voice interview feels natural, nudges effectively, and produces playable mono MP3 audio + synced timestamps
-- [x] Clean atomic commits on `main`
-- [x] Ready to move to Module 2 (`backend-foundation`)
+## Checkpoint: Module 2 (`web-auth-foundation`) Complete
+- [ ] All tests, lint, format, typecheck, and build checks pass across `apps/agent`, `apps/api`, and `apps/web`
+- [ ] Live full-stack Auth → JWT/JWKS → FastAPI → Postgres flow verified in browser
+- [ ] Clean atomic commits on `main`
+- [ ] Ready for Module 3 (`resume-jd-intake`)

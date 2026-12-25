@@ -17,9 +17,10 @@ Living guide mapping every repository file to its exact responsibility. Updated 
 | [docs/intent/caliber-ai.md](./intent/caliber-ai.md) | Confirmed statement of intent, target users, MVP scope, and non-goals |
 | [docs/architecture.md](./architecture.md) | Full-stack system architecture (Sarvam models, LiveKit agents, future FastAPI/Postgres/Redis/Next.js modules) |
 | [docs/code-map.md](./code-map.md) | This living repository file-to-responsibility guide |
-| [spec/capability-map.md](../spec/capability-map.md) | Six-module roadmap from `voice-agent` (Module 1) through `report-ui-deploy` (Module 6) |
-| [spec/SPEC-voice-agent.md](../spec/SPEC-voice-agent.md) | Approved Module 1 specification for the live voice interviewer |
-| [tasks/plan.md](../tasks/plan.md) | High-level Module 1 execution plan, risk log, and progress checklist |
+| [spec/capability-map.md](../spec/capability-map.md) | Seven-module vertical roadmap from `voice-agent` (Module 1) through `gcp-deploy` (Module 7) |
+| [spec/SPEC-voice-agent.md](../spec/SPEC-voice-agent.md) | Shipped Module 1 specification for the live voice interviewer |
+| [spec/SPEC-web-auth-foundation.md](../spec/SPEC-web-auth-foundation.md) | Approved Module 2 specification for the Next.js + Better Auth + FastAPI + Postgres foundation |
+| [tasks/plan.md](../tasks/plan.md) | Active execution plan, architecture decisions, risk log, and progress checklist |
 | [tasks/todo.md](../tasks/todo.md) | Detailed task breakdown with acceptance criteria and verification commands |
 
 ## Module 1 — Voice Agent (`apps/agent`)

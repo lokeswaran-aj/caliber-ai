@@ -1,0 +1,71 @@
+"""Configuration settings for the Caliber AI FastAPI backend."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Any
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+WORKSPACE_ROOT = Path(__file__).resolve().parents[4]
+
+
+class ApiSettings(BaseSettings):
+    """Runtime settings loaded from repo-root .env and process environment."""
+
+    model_config = SettingsConfigDict(
+        env_file=WORKSPACE_ROOT / ".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+
+    database_url: str = "postgresql://caliber:caliber@127.0.0.1:5432/caliber_ai"
+    better_auth_url: str = "http://localhost:3000"
+    better_auth_jwks_url: str | None = None
+    api_cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
+    db_connect_timeout_sec: int = 5
+
+    @field_validator("better_auth_url", "better_auth_jwks_url", mode="after")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().rstrip("/")
+        return cleaned or None
+
+    @field_validator("api_cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+        if isinstance(value, list):
+            return [str(origin).strip().rstrip("/") for origin in value if str(origin).strip()]
+        raise TypeError("API_CORS_ORIGINS must be a comma-separated string or list of strings.")
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        """Normalize standard postgresql:// URLs to use psycopg3 for async SQLAlchemy & Alembic."""
+        url = self.database_url.strip()
+        if url.startswith("postgresql://"):
+            return url.replace("postgresql://", "postgresql+psycopg://", 1)
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+psycopg://", 1)
+        return url
+
+    @property
+    def resolved_jwks_url(self) -> str:
+        """Return explicit JWKS URL override or default Better Auth JWKS endpoint."""
+        if self.better_auth_jwks_url:
+            return self.better_auth_jwks_url
+        return f"{self.better_auth_url}/api/auth/jwks"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> ApiSettings:
+    """Return cached API settings."""
+    return ApiSettings()

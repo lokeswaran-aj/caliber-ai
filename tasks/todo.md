@@ -35,15 +35,15 @@
 **Description:** Create `apps/api/pyproject.toml`, register `apps/api` in root `pyproject.toml` (`[tool.uv.workspace]`, `known-first-party`, and `testpaths`), install core dependencies via `uv add` (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`, plus dev deps `pytest`, `pytest-asyncio`, `httpx`, `ruff`), and implement `config.py` (shared `DATABASE_URL` normalization, `env_ignore_empty=True`, `str.rstrip("/")` URLs, `NoDecode` comma-split CORS origins), `db.py` (async engine with `connect_timeout`, `Base`, `get_db_session`), `errors.py` (Starlette `HTTPException`, `RequestValidationError`, and inner 500 JSON middleware wrapped by `CORSMiddleware`), `routes/health.py`, `main.py`, and `test_health.py`.
 
 **Acceptance criteria:**
-- [ ] `apps/api/pyproject.toml` sets `[tool.fastapi] entrypoint = "caliber_api.main:app"` and resolves all deps via `uv add` (no `python-dotenv`, no `pyjwt` yet).
-- [ ] `config.py` normalizes `postgresql://` → `postgresql+psycopg://`, strips trailing slashes on auth URLs, splits comma-separated `API_CORS_ORIGINS`, and ignores empty env vars so blank `BETTER_AUTH_JWKS_URL=` falls back cleanly.
-- [ ] `errors.py` formats Starlette 404/405, FastAPI 422, and unhandled 500s into `{ "error": { "code", "message", "details?" } }`, with CORS headers still present on 500 responses.
-- [ ] `GET /health` runs `SELECT 1` with a bounded `connect_timeout` (`200` ok, `503` degraded).
-- [ ] `test_health.py` passes (covering 200 ok, 503 DB failure, 404 error envelope, and 500 error envelope with `Origin` CORS header).
+- [x] `apps/api/pyproject.toml` sets `[tool.fastapi] entrypoint = "caliber_api.main:app"` and resolves all deps via `uv add` (no `python-dotenv`, no `pyjwt` yet).
+- [x] `config.py` normalizes `postgresql://` → `postgresql+psycopg://`, strips trailing slashes on auth URLs, splits comma-separated `API_CORS_ORIGINS`, and ignores empty env vars so blank `BETTER_AUTH_JWKS_URL=` falls back cleanly.
+- [x] `errors.py` formats Starlette 404/405, FastAPI 422, and unhandled 500s into `{ "error": { "code", "message", "details?" } }`, with CORS headers still present on 500 responses.
+- [x] `GET /health` runs `SELECT 1` with a bounded `connect_timeout` (`200` ok, `503` degraded).
+- [x] `test_health.py` passes (covering 200 ok, 503 DB failure, 404 error envelope, and 500 error envelope with `Origin` CORS header).
 
 **Verification:**
-- [ ] `uv run --package caliber-api pytest apps/api/tests/test_health.py -v`
-- [ ] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
+- [x] `uv run --package caliber-api pytest apps/api/tests/test_health.py -v`
+- [x] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
 
 **Dependencies:** Task 1
 

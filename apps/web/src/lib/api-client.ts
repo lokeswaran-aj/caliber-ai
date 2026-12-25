@@ -1,6 +1,7 @@
 "use client";
 
 import { authClient } from "@/lib/auth-client";
+import axios from "axios";
 
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
@@ -20,75 +21,55 @@ interface ApiErrorPayload {
   };
 }
 
-export class ApiClientError extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(message: string, status: number, code: string) {
+export class TokenUnavailableError extends Error {
+  constructor(message: string) {
     super(message);
-    this.name = "ApiClientError";
-    this.status = status;
-    this.code = code;
+    this.name = "TokenUnavailableError";
   }
 }
 
-async function getBearerToken(): Promise<string> {
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 10_000,
+  headers: {
+    Accept: "application/json",
+  },
+});
+
+apiClient.interceptors.request.use(async (config) => {
   const { data, error } = await authClient.token();
   if (error || !data?.token) {
-    throw new ApiClientError(
+    throw new TokenUnavailableError(
       error?.message ?? "Unable to obtain an authentication token.",
-      error?.status ?? 401,
-      "TOKEN_UNAVAILABLE",
     );
   }
-  return data.token;
-}
 
-export async function apiFetch<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
-  const token = await getBearerToken();
-  const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${token}`);
-  if (!headers.has("Accept")) {
-    headers.set("Accept", "application/json");
+  config.headers.set("Authorization", `Bearer ${data.token}`);
+  return config;
+});
+
+export function getApiErrorMessage(error: unknown): string {
+  if (error instanceof TokenUnavailableError) {
+    return error.message;
   }
 
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw err;
+  if (axios.isAxiosError<ApiErrorPayload>(error)) {
+    const serverMessage = error.response?.data?.error?.message;
+    if (serverMessage) {
+      return serverMessage;
     }
-    throw new ApiClientError(
-      "Could not connect to the service. Please try again in a moment.",
-      0,
-      "NETWORK_ERROR",
-    );
+    if (!error.response) {
+      return "Could not connect to the service. Please try again in a moment.";
+    }
+    return `Request failed with status ${error.response.status}.`;
   }
 
-  const contentType = response.headers.get("content-type") ?? "";
-  const isJson = contentType.includes("application/json");
-  const body = isJson ? ((await response.json()) as unknown) : null;
-
-  if (!response.ok) {
-    const errorPayload = body as ApiErrorPayload | null;
-    throw new ApiClientError(
-      errorPayload?.error?.message ??
-        `Request failed with status ${response.status}.`,
-      response.status,
-      errorPayload?.error?.code ?? "API_ERROR",
-    );
-  }
-
-  return body as T;
+  return "Unexpected error verifying account status.";
 }
 
-export function fetchCurrentUser(signal?: AbortSignal): Promise<MeResponse> {
-  return apiFetch<MeResponse>("/api/me", { signal });
+export async function fetchCurrentUser(
+  signal?: AbortSignal,
+): Promise<MeResponse> {
+  const { data } = await apiClient.get<MeResponse>("/api/me", { signal });
+  return data;
 }

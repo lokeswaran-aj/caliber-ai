@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, MutableMapping
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import (
@@ -32,12 +32,8 @@ def alembic_include_name(
     parent_names: MutableMapping[str, str | None],
 ) -> bool:
     """Exclude Better Auth-owned database tables during Alembic reflection."""
-    if type_ == "table":
-        return name not in BETTER_AUTH_TABLES
-    parent_table = parent_names.get("table_name")
-    if parent_table in BETTER_AUTH_TABLES:
-        return False
-    return True
+    del parent_names
+    return type_ != "table" or name not in BETTER_AUTH_TABLES
 
 
 def alembic_include_object(
@@ -48,25 +44,16 @@ def alembic_include_object(
     compare_to: SchemaItem | None,
 ) -> bool:
     """Exclude Better Auth tables (both reflected and metadata FK stubs) from autogenerate."""
-    del reflected, compare_to
-    if type_ == "table":
-        return name not in BETTER_AUTH_TABLES
-    owner_table: Any = getattr(obj, "table", None)
-    if owner_table is not None and getattr(owner_table, "name", None) in BETTER_AUTH_TABLES:
-        return False
-    return True
+    del obj, reflected, compare_to
+    return type_ != "table" or name not in BETTER_AUTH_TABLES
 
 
 def create_db_engine(settings: ApiSettings) -> AsyncEngine:
     """Create the async SQLAlchemy engine using psycopg3 with a bounded connect timeout."""
-    url = settings.sqlalchemy_database_url
-    connect_args: dict[str, object] = {}
-    if url.startswith("postgresql"):
-        connect_args["connect_timeout"] = settings.db_connect_timeout_sec
     return create_async_engine(
-        url,
+        settings.sqlalchemy_database_url,
         pool_pre_ping=True,
-        connect_args=connect_args,
+        connect_args={"connect_timeout": settings.db_connect_timeout_sec},
     )
 
 

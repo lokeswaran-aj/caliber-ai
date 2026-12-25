@@ -1,5 +1,3 @@
-"use client";
-
 import { BrandMark } from "@/components/brand-mark";
 import { Card } from "@heroui/react";
 import Link from "next/link";

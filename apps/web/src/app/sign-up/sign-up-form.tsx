@@ -12,180 +12,176 @@ import {
   Spinner,
   TextField,
 } from "@heroui/react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
-
-interface FieldErrors {
-  name?: string;
-  email?: string;
-  password?: string;
-}
+import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod";
 
 const MIN_PASSWORD_LENGTH = 8;
 
+const signUpSchema = z.object({
+  name: z.string().trim().min(1, "Enter your full name."),
+  email: z.string().trim().pipe(z.email("Enter a valid email address.")),
+  password: z
+    .string()
+    .min(
+      MIN_PASSWORD_LENGTH,
+      `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+    ),
+});
+
+type SignUpValues = z.infer<typeof signUpSchema>;
+
 export function SignUpForm() {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const queryClient = useQueryClient();
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
+  const {
+    control,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<SignUpValues>({
+    resolver: zodResolver(signUpSchema),
+    defaultValues: { name: "", email: "", password: "" },
+  });
 
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
-    const nextErrors: FieldErrors = {};
+  const isPending = isSubmitting || isRedirecting;
 
-    if (!trimmedName) {
-      nextErrors.name = "Enter your full name.";
-    }
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      nextErrors.email = "Enter a valid email address.";
-    }
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      nextErrors.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
-      return;
-    }
-
-    setFieldErrors({});
-    setIsSubmitting(true);
-
+  async function onSubmit(values: SignUpValues) {
     try {
-      const { error } = await authClient.signUp.email({
-        name: trimmedName,
-        email: trimmedEmail,
-        password,
-      });
+      const { error } = await authClient.signUp.email(values);
 
       if (error) {
-        setFormError(
-          error.message ?? "Could not create your account. Please try again.",
-        );
-        setIsSubmitting(false);
+        setError("root", {
+          message:
+            error.message ?? "Could not create your account. Please try again.",
+        });
         return;
       }
 
+      queryClient.clear();
+      setIsRedirecting(true);
       router.push("/dashboard");
       router.refresh();
     } catch {
-      setFormError("Unable to reach the authentication server. Try again.");
-      setIsSubmitting(false);
+      setError("root", {
+        message: "Unable to reach the authentication server. Try again.",
+      });
     }
   }
 
   return (
     <Form
       method="post"
-      className="flex flex-col gap-4"
-      onSubmit={handleSubmit}
       validationBehavior="aria"
+      className="flex flex-col gap-4"
+      onSubmit={handleSubmit(onSubmit)}
     >
-      {formError ? (
+      {errors.root?.message ? (
         <Alert status="danger" role="alert">
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Title>Account creation failed</Alert.Title>
-            <Alert.Description>{formError}</Alert.Description>
+            <Alert.Description>{errors.root.message}</Alert.Description>
           </Alert.Content>
         </Alert>
       ) : null}
 
-      <TextField
-        isRequired
-        isDisabled={isSubmitting}
-        isInvalid={Boolean(fieldErrors.name)}
+      <Controller
+        control={control}
         name="name"
-        variant="secondary"
-      >
-        <Label htmlFor="sign-up-name">Full name</Label>
-        <Input
-          id="sign-up-name"
-          autoComplete="name"
-          placeholder="Ada Lovelace"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (fieldErrors.name) {
-              setFieldErrors((prev) => ({ ...prev, name: undefined }));
-            }
-          }}
-        />
-        {fieldErrors.name ? <FieldError>{fieldErrors.name}</FieldError> : null}
-      </TextField>
+        render={({ field, fieldState }) => (
+          <TextField
+            isRequired
+            isDisabled={isPending}
+            isInvalid={fieldState.invalid}
+            name={field.name}
+            value={field.value}
+            variant="secondary"
+            onBlur={field.onBlur}
+            onChange={field.onChange}
+          >
+            <Label>Full name</Label>
+            <Input
+              ref={field.ref}
+              autoComplete="name"
+              placeholder="Ada Lovelace"
+            />
+            {fieldState.error ? (
+              <FieldError>{fieldState.error.message}</FieldError>
+            ) : null}
+          </TextField>
+        )}
+      />
 
-      <TextField
-        isRequired
-        isDisabled={isSubmitting}
-        isInvalid={Boolean(fieldErrors.email)}
+      <Controller
+        control={control}
         name="email"
-        type="email"
-        variant="secondary"
-      >
-        <Label htmlFor="sign-up-email">Email</Label>
-        <Input
-          id="sign-up-email"
-          autoComplete="email"
-          placeholder="you@company.com"
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            if (fieldErrors.email) {
-              setFieldErrors((prev) => ({ ...prev, email: undefined }));
-            }
-          }}
-        />
-        {fieldErrors.email ? (
-          <FieldError>{fieldErrors.email}</FieldError>
-        ) : null}
-      </TextField>
+        render={({ field, fieldState }) => (
+          <TextField
+            isRequired
+            isDisabled={isPending}
+            isInvalid={fieldState.invalid}
+            name={field.name}
+            type="email"
+            value={field.value}
+            variant="secondary"
+            onBlur={field.onBlur}
+            onChange={field.onChange}
+          >
+            <Label>Email</Label>
+            <Input
+              ref={field.ref}
+              autoComplete="email"
+              placeholder="you@company.com"
+            />
+            {fieldState.error ? (
+              <FieldError>{fieldState.error.message}</FieldError>
+            ) : null}
+          </TextField>
+        )}
+      />
 
-      <TextField
-        isRequired
-        isDisabled={isSubmitting}
-        isInvalid={Boolean(fieldErrors.password)}
+      <Controller
+        control={control}
         name="password"
-        type="password"
-        variant="secondary"
-      >
-        <Label htmlFor="sign-up-password">Password</Label>
-        <Input
-          id="sign-up-password"
-          autoComplete="new-password"
-          placeholder="Create a password"
-          value={password}
-          onChange={(e) => {
-            setPassword(e.target.value);
-            if (fieldErrors.password) {
-              setFieldErrors((prev) => ({ ...prev, password: undefined }));
-            }
-          }}
-        />
-        <Description>
-          Minimum {MIN_PASSWORD_LENGTH} characters.
-        </Description>
-        {fieldErrors.password ? (
-          <FieldError>{fieldErrors.password}</FieldError>
-        ) : null}
-      </TextField>
+        render={({ field, fieldState }) => (
+          <TextField
+            isRequired
+            isDisabled={isPending}
+            isInvalid={fieldState.invalid}
+            name={field.name}
+            type="password"
+            value={field.value}
+            variant="secondary"
+            onBlur={field.onBlur}
+            onChange={field.onChange}
+          >
+            <Label>Password</Label>
+            <Input
+              ref={field.ref}
+              autoComplete="new-password"
+              placeholder="Create a password"
+            />
+            <Description>
+              Minimum {MIN_PASSWORD_LENGTH} characters.
+            </Description>
+            {fieldState.error ? (
+              <FieldError>{fieldState.error.message}</FieldError>
+            ) : null}
+          </TextField>
+        )}
+      />
 
-      <Button
-        type="submit"
-        fullWidth
-        isPending={isSubmitting}
-        className="mt-1"
-      >
-        {({ isPending }) => (
+      <Button type="submit" fullWidth isPending={isPending} className="mt-1">
+        {({ isPending: pending }) => (
           <>
-            {isPending ? <Spinner color="current" size="sm" /> : null}
-            {isPending ? "Creating account..." : "Create account"}
+            {pending ? <Spinner color="current" size="sm" /> : null}
+            {pending ? "Creating account..." : "Create account"}
           </>
         )}
       </Button>

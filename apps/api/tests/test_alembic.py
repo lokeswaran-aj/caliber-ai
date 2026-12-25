@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import Column, ForeignKey, Index, MetaData, String, Table
+from sqlalchemy import Column, ForeignKey, MetaData, String, Table
 
 from caliber_api.db import (
     BETTER_AUTH_TABLES,
@@ -13,16 +13,13 @@ from caliber_api.db import (
 
 
 @pytest.mark.parametrize("table_name", sorted(BETTER_AUTH_TABLES))
-def test_include_name_excludes_better_auth_tables_and_children(table_name: str) -> None:
+def test_include_name_excludes_better_auth_tables(table_name: str) -> None:
     assert alembic_include_name(table_name, "table", {}) is False
-    assert alembic_include_name("id", "column", {"table_name": table_name}) is False
-    assert alembic_include_name("idx_foo", "index", {"table_name": table_name}) is False
 
 
 @pytest.mark.parametrize("table_name", ["resumes", "interviews", "transcript_turns"])
 def test_include_name_allows_app_tables(table_name: str) -> None:
     assert alembic_include_name(table_name, "table", {}) is True
-    assert alembic_include_name("id", "column", {"table_name": table_name}) is True
 
 
 @pytest.mark.parametrize("reflected", [True, False])
@@ -33,10 +30,8 @@ def test_include_object_excludes_better_auth_tables_whether_reflected_or_stub(
 ) -> None:
     metadata = MetaData()
     table = Table(table_name, metadata, Column("id", String, primary_key=True))
-    idx = Index(f"ix_{table_name}_id", table.c.id)
 
     assert alembic_include_object(table, table_name, "table", reflected, None) is False
-    assert alembic_include_object(idx, idx.name, "index", reflected, None) is False
 
 
 def test_include_object_allows_app_table_and_fk_referencing_better_auth_user() -> None:

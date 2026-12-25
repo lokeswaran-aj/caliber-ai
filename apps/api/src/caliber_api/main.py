@@ -13,21 +13,19 @@ from caliber_api.db import create_db_engine, create_session_factory
 from caliber_api.errors import ErrorEnvelopeMiddleware, register_error_handlers
 from caliber_api.routes import health, me
 
+settings = get_settings()
+
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Initialize and dispose the async SQLAlchemy engine across app lifecycle."""
-    settings = get_settings()
     engine = create_db_engine(settings)
-    application.state.engine = engine
     application.state.session_factory = create_session_factory(engine)
     try:
         yield
     finally:
         await engine.dispose()
 
-
-settings = get_settings()
 
 app = FastAPI(
     title="Caliber AI API",

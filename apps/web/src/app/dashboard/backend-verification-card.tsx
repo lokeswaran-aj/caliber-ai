@@ -1,60 +1,16 @@
 "use client";
 
-import {
-  ApiClientError,
-  fetchCurrentUser,
-  type MeResponse,
-} from "@/lib/api-client";
+import { fetchCurrentUser, getApiErrorMessage } from "@/lib/api-client";
 import { Alert, Button, Card, Chip, Skeleton } from "@heroui/react";
-import { useEffect, useState } from "react";
-
-type ApiStatus =
-  | { state: "loading" }
-  | { state: "verified"; data: MeResponse }
-  | { state: "error"; message: string; code: string };
+import { useQuery } from "@tanstack/react-query";
 
 export function BackendVerificationCard() {
-  const [apiStatus, setApiStatus] = useState<ApiStatus>({ state: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const { data, error, isPending, isFetching, isError, refetch } = useQuery({
+    queryKey: ["current-user"],
+    queryFn: ({ signal }) => fetchCurrentUser(signal),
+  });
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function runVerification() {
-      try {
-        const data = await fetchCurrentUser(controller.signal);
-        if (controller.signal.aborted) {
-          return;
-        }
-        setApiStatus({ state: "verified", data });
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
-          return;
-        }
-        if (err instanceof ApiClientError) {
-          setApiStatus({
-            state: "error",
-            message: err.message,
-            code: err.code,
-          });
-          return;
-        }
-        setApiStatus({
-          state: "error",
-          message: "Unexpected error verifying backend identity.",
-          code: "UNKNOWN_ERROR",
-        });
-      }
-    }
-
-    void runVerification();
-    return () => controller.abort();
-  }, [attempt]);
-
-  function handleRetry() {
-    setApiStatus({ state: "loading" });
-    setAttempt((current) => current + 1);
-  }
+  const isLoading = isPending || isFetching;
 
   return (
     <Card className="lg:col-span-7">
@@ -65,23 +21,23 @@ export function BackendVerificationCard() {
             Live account verification with the Caliber AI service
           </Card.Description>
         </div>
-        {apiStatus.state === "verified" ? (
-          <Chip color="success" variant="soft" size="sm">
-            Connected
+        {isLoading ? (
+          <Chip color="default" variant="soft" size="sm">
+            Checking
           </Chip>
-        ) : apiStatus.state === "error" ? (
+        ) : isError ? (
           <Chip color="danger" variant="soft" size="sm">
             Unavailable
           </Chip>
         ) : (
-          <Chip color="default" variant="soft" size="sm">
-            Checking
+          <Chip color="success" variant="soft" size="sm">
+            Connected
           </Chip>
         )}
       </Card.Header>
 
       <Card.Content>
-        {apiStatus.state === "loading" ? (
+        {isLoading ? (
           <div
             className="space-y-3 py-1"
             role="status"
@@ -92,12 +48,12 @@ export function BackendVerificationCard() {
             <Skeleton className="h-4 w-2/3 rounded" />
             <Skeleton className="h-4 w-1/2 rounded" />
           </div>
-        ) : apiStatus.state === "error" ? (
+        ) : isError || !data ? (
           <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>
               <Alert.Title>Unable to verify account</Alert.Title>
-              <Alert.Description>{apiStatus.message}</Alert.Description>
+              <Alert.Description>{getApiErrorMessage(error)}</Alert.Description>
             </Alert.Content>
           </Alert>
         ) : (
@@ -105,19 +61,19 @@ export function BackendVerificationCard() {
             <div className="rounded-lg bg-surface-secondary p-3 sm:col-span-2">
               <dt className="text-xs font-medium text-muted">Account ID</dt>
               <dd className="mt-1 break-all font-mono text-xs text-foreground">
-                {apiStatus.data.user_id}
+                {data.user_id}
               </dd>
             </div>
             <div className="rounded-lg bg-surface-secondary p-3">
               <dt className="text-xs font-medium text-muted">Email</dt>
               <dd className="mt-1 truncate text-foreground">
-                {apiStatus.data.email ?? "—"}
+                {data.email ?? "—"}
               </dd>
             </div>
             <div className="rounded-lg bg-surface-secondary p-3">
               <dt className="text-xs font-medium text-muted">Name</dt>
               <dd className="mt-1 truncate text-foreground">
-                {apiStatus.data.name ?? "—"}
+                {data.name ?? "—"}
               </dd>
             </div>
           </dl>
@@ -128,10 +84,10 @@ export function BackendVerificationCard() {
         <Button
           size="sm"
           variant="secondary"
-          isDisabled={apiStatus.state === "loading"}
-          onPress={handleRetry}
+          isDisabled={isLoading}
+          onPress={() => void refetch()}
         >
-          {apiStatus.state === "error" ? "Try again" : "Refresh status"}
+          {isError ? "Try again" : "Refresh status"}
         </Button>
       </Card.Footer>
     </Card>

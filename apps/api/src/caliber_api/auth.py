@@ -36,6 +36,15 @@ def get_jwk_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(jwks_url, timeout=5, lifespan=300)
 
 
+def _unauthorized(message: str) -> APIError:
+    return APIError(
+        status_code=401,
+        code="UNAUTHORIZED",
+        message=message,
+        headers=_BEARER_HEADERS,
+    )
+
+
 def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
 ) -> AuthenticatedUser:
@@ -44,17 +53,8 @@ def get_current_user(
     Defined as a regular `def` (not `async def`) so FastAPI runs PyJWKClient's synchronous
     HTTP fetch in its worker threadpool without blocking the asyncio event loop.
     """
-    if (
-        credentials is None
-        or credentials.scheme.lower() != "bearer"
-        or not credentials.credentials.strip()
-    ):
-        raise APIError(
-            status_code=401,
-            code="UNAUTHORIZED",
-            message="Missing or invalid Authorization header.",
-            headers=_BEARER_HEADERS,
-        )
+    if credentials is None or not credentials.credentials.strip():
+        raise _unauthorized("Missing or invalid Authorization header.")
 
     token = credentials.credentials.strip()
     settings = get_settings()
@@ -80,21 +80,11 @@ def get_current_user(
             message="Authentication service is temporarily unavailable.",
         ) from exc
     except PyJWTError as exc:
-        raise APIError(
-            status_code=401,
-            code="UNAUTHORIZED",
-            message="Invalid or expired authentication token.",
-            headers=_BEARER_HEADERS,
-        ) from exc
+        raise _unauthorized("Invalid or expired authentication token.") from exc
 
-    sub = payload.get("sub")
-    if not isinstance(sub, str) or not sub.strip():
-        raise APIError(
-            status_code=401,
-            code="UNAUTHORIZED",
-            message="Invalid or expired authentication token.",
-            headers=_BEARER_HEADERS,
-        )
+    sub: str = payload["sub"]
+    if not sub.strip():
+        raise _unauthorized("Invalid or expired authentication token.")
 
     email = payload.get("email")
     name = payload.get("name")

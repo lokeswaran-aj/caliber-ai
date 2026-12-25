@@ -86,7 +86,7 @@ def _live_sarvam_llm() -> sarvam.LLM:
     if not settings.sarvam_api_key:
         pytest.skip("SARVAM_API_KEY not configured in .env")
     return sarvam.LLM(
-        model=settings.sarvam_llm_model,
+        model="sarvam-105b-conversations",
         api_key=settings.sarvam_api_key,
     )
 
@@ -167,7 +167,8 @@ async def test_intro_hands_off_to_technical_when_candidate_is_ready() -> None:
             llm,
             intent=(
                 "Transitions into the technical interview and asks an opening technical "
-                "question about isolating voice calls from slow database writes."
+                "question about preventing slow database writes from adding latency to "
+                "live voice calls."
             ),
         )
         assert state.phase == "technical"
@@ -200,8 +201,9 @@ async def test_technical_nudges_vague_answer_instead_of_advancing() -> None:
             llm,
             intent=(
                 "Politely pushes the candidate to be more concrete by asking a focused "
-                "follow-up question about how database latency or worker isolation is handled, "
-                "without giving away the complete solution."
+                "follow-up question about how slow database queries affect live call or turn "
+                "latency or how voice workers are isolated from DB writes, without giving away "
+                "the complete solution."
             ),
         )
         result.expect.no_more_events()

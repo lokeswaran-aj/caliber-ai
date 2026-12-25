@@ -77,10 +77,12 @@ class TechnicalInterviewerAgent(Agent):
         context: RunContext[InterviewState],
         outcome_summary: str,
     ) -> WrapUpAgent | str:
-        """Finish the active topic and advance to the next topic (or wrap-up if all are done).
+        """Finish the active topic and fetch the next topic (or hand off to wrap-up).
 
-        Call this ONLY after probing the candidate with follow-ups and either they covered the
-        key concepts, remained stuck after nudging, or the topic time budget elapsed.
+        MANDATORY: Call this tool BEFORE switching to any new topic or wrapping up — never invent
+        or ask a new topic on your own without calling advance_topic first.
+        Call ONLY after probing the candidate with follow-ups and either they covered the key
+        concepts, remained stuck after nudging, or the topic time budget elapsed.
         Do NOT call this after a single vague answer or an off-topic remark.
         """
         state = context.userdata

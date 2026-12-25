@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from caliber_api.config import get_settings
 from caliber_api.db import create_db_engine, create_session_factory
 from caliber_api.errors import ErrorEnvelopeMiddleware, register_error_handlers
-from caliber_api.routes import health
+from caliber_api.routes import health, me
 
 
 @asynccontextmanager
@@ -48,3 +48,4 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(me.router)

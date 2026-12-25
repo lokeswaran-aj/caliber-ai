@@ -100,15 +100,15 @@
 **Description:** Install `pyjwt[crypto]` via `uv add --package caliber-api "pyjwt[crypto]"`, implement `apps/api/src/caliber_api/auth.py` with a sync `def get_current_user` dependency (so FastAPI executes blocking `PyJWKClient` fetches in its threadpool, with `timeout=5`, `lifespan=300`, no `cache_keys=True`, `algorithms=["EdDSA"]`, `options={"require": ["exp", "iss", "aud", "sub"]}`, mapping `PyJWKClientConnectionError` → `503` and `PyJWTError` → `401`), expose `GET /api/me` in `routes/me.py`, and add thorough Ed25519 tests in `test_auth.py`.
 
 **Acceptance criteria:**
-- [ ] `get_current_user` is a plain `def` using `PyJWKClient(timeout=5, lifespan=300)` without `cache_keys=True`.
-- [ ] `GET /api/me` returns `200` `{"user_id", "email", "name"}` (with `user_id` from `sub`) for valid `EdDSA` tokens.
-- [ ] Returns `401 UNAUTHORIZED` for missing/malformed header, expired token, wrong signature, wrong algorithm, wrong `iss`, wrong `aud`, missing `sub`, and unknown `kid`; returns `503 SERVICE_UNAVAILABLE` when JWKS fetch cannot connect.
-- [ ] `test_auth.py` generates an ephemeral Ed25519 keypair and stubs `PyJWKClient.fetch_data` so real `kid` lookup and signature verification are exercised.
+- [x] `get_current_user` is a plain `def` using `PyJWKClient(timeout=5, lifespan=300)` without `cache_keys=True`.
+- [x] `GET /api/me` returns `200` `{"user_id", "email", "name"}` (with `user_id` from `sub`) for valid `EdDSA` tokens.
+- [x] Returns `401 UNAUTHORIZED` for missing/malformed header, expired token, wrong signature, wrong algorithm, wrong `iss`, wrong `aud`, missing `sub`, and unknown `kid`; returns `503 SERVICE_UNAVAILABLE` when JWKS fetch cannot connect.
+- [x] `test_auth.py` generates an ephemeral Ed25519 keypair and stubs `PyJWKClient.fetch_data` so real `kid` lookup and signature verification are exercised.
 
 **Verification:**
-- [ ] `uv run --package caliber-api pytest apps/api/tests -v`
-- [ ] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
-- [ ] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
+- [x] `uv run --package caliber-api pytest apps/api/tests -v`
+- [x] `uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/`
+- [x] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
 
 **Dependencies:** Task 2a
 
@@ -126,8 +126,8 @@
 ---
 
 ## Checkpoint: Backend Foundation Verified
-- [ ] Docker PostgreSQL healthy & Alembic baseline applied
-- [ ] All `apps/api` tests (`test_health`, `test_alembic`, `test_auth`), `ruff`, and `apps/agent` offline tests pass
+- [x] Docker PostgreSQL healthy & Alembic baseline applied
+- [x] All `apps/api` tests (`test_health`, `test_alembic`, `test_auth`), `ruff`, and `apps/agent` offline tests pass
 
 ---
 

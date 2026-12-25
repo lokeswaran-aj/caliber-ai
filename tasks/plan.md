@@ -27,11 +27,11 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification co
 ### Phase 2: FastAPI Backend, Database & JWKS Verification (`apps/api`)
 - [x] Task 2a: Bootstrap `apps/api` package in `uv` workspace (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`), `config.py`, `db.py`, CORS-safe `errors.py`, `GET /health`, and `test_health.py`
 - [x] Task 2b: Add `alembic` (sync template, `script_location = %(here)s/alembic`), `BETTER_AUTH_TABLES` `include_name` + `include_object` guards in `db.py`, initial empty baseline migration, and `test_alembic.py`
-- [ ] Task 3: Add `pyjwt[crypto]`, Better Auth `EdDSA` JWKS verifier (`auth.py`), protected `GET /api/me`, and full Ed25519 token tests (`test_auth.py`)
+- [x] Task 3: Add `pyjwt[crypto]`, Better Auth `EdDSA` JWKS verifier (`auth.py`), protected `GET /api/me`, and full Ed25519 token tests (`test_auth.py`)
 
 ### Checkpoint: Backend Foundation Verified
-- [ ] Postgres container healthy, Alembic `upgrade head` succeeds cleanly
-- [ ] `apps/api` pytest (`test_health`, `test_alembic`, `test_auth`), `ruff check`, `ruff format --check`, and `apps/agent` offline tests all pass
+- [x] Postgres container healthy, Alembic `upgrade head` succeeds cleanly
+- [x] `apps/api` pytest (`test_health`, `test_alembic`, `test_auth`), `ruff check`, `ruff format --check`, and `apps/agent` offline tests all pass
 
 ### Phase 3: Next.js Web App, HeroUI v3 & Better Auth (`apps/web`)
 - [ ] Task 4: Scaffold `apps/web` (Next.js App Router, Tailwind v4, HeroUI v3, `typecheck` script), wire `load-root-env.ts` + Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()`, `-D auth` CLI), run Better Auth DB migrate + `alembic check`, and prove real `/api/auth/token` → FastAPI `/api/me` `200 OK` round-trip via curl

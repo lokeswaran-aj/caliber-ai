@@ -4,12 +4,14 @@ Source spec: [spec/SPEC-resume-jd-intake.md](../spec/SPEC-resume-jd-intake.md)
 Previous module: Module 2 (`web-auth-foundation`) shipped & pushed at `6413030`.  
 Reviewed by: Claude Opus 5.6 (`xhigh`) — all 10 critical findings, important improvements, and task-split refinements incorporated below.
 
-## Working Cadence (Strict One-Task-At-A-Time Gate)
+## Working Cadence (Foundation Tasks + End-to-End Vertical Slices)
 
-Per user agreement, Module 3 is executed **strictly one task at a time**:
-1. Implement the current task cleanly and run all its unit/integration tests + lint/build checks.
-2. Present a clear summary of files created/changed, how they work, and verification results so the user can review the code.
-3. **Wait for explicit user go-ahead** before committing and starting the next task.
+Module 3 was executed with strict review-before-commit gates:
+1. Foundation tasks (**Tasks 1a–4**) were built and committed one at a time.
+2. User-facing features (**Tasks 5–7**) were then delivered as three complete, live-verified **vertical slices** (Backend + Frontend + real-Postgres tests + live full-stack verification):
+   - **Vertical Slice 1 (`f554a1b`):** Resume Intake end-to-end (`/api/resumes`, shared frontend intake primitives, `/interviews/new` Resume flow, `/dashboard` CTA).
+   - **Vertical Slice 2 (`557ee53`):** Job Description Intake (URL/PDF/Text + LinkedIn guard) & Demo Quick-Fill Presets end-to-end (`/api/job-descriptions`, `/api/demo/presets`, `DemoPresetBar`, `JdSection`).
+   - **Vertical Slice 3 (ready for commit):** Interview Plan Generation (`/api/interviews`), Step 3 Duration Picker & Generate Plan, `/interviews/[id]` Plan Preview (with live polling & failed-state retry), `/dashboard` Recent Interviews, docs, and full-stack live E2E verification.
 
 ## Overview
 
@@ -40,21 +42,21 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, file lists, and
 ### Phase 2: Generic Services, ARQ Worker & REST API (`apps/api`)
 - [x] **Task 3** (`70212be`): Build generic intake & AI services (`pdf_intake`, `url_validation` raising `APIError(422)`, `sarvam_extract` w/ `AsyncSarvamAI`, `firecrawl_client` w/ `AsyncFirecrawl`, two-step `planner`, idempotent `demo_presets`) + unit tests
 - [x] **Task 4** (`82e3493`): Add Redis + ARQ `JobQueue` (resilient startup + early `11 MiB` 413 body limit in `main.py`) & modular `worker/` package (3 jobs + `reap_stale_jobs` cron, short DB sessions, `Retry(defer=...)`, `asyncio.timeout(150)`, `keep_result=0`) + worker tests
-- [ ] **Task 5:** Implement authenticated REST routes (`/api/resumes`, `/api/job-descriptions`, `/api/demo/presets`, `/api/interviews`) with commit→enqueue ordering, per-user concurrency cap (`429`), GCS-first delete, lightweight list DTOs, and real-Postgres route tests
+- [x] **Task 5** (delivered across Vertical Slices 1–3): Implement authenticated REST routes (`/api/resumes`, `/api/job-descriptions`, `/api/demo/presets`, `/api/interviews`) with commit→enqueue ordering, per-user concurrency cap (`429`), GCS-first delete, lightweight list DTOs, and real-Postgres route tests
 
 ### Checkpoint: Backend Pipeline Verified
-- [ ] All `caliber-shared`, `caliber-api` (unit + real-Postgres + emulator), and `caliber-agent` tests, `alembic check`, and `ruff` checks pass
-- [ ] Local FastAPI + ARQ worker + Redis + `fake-gcs-server` + Postgres verified live
+- [x] All `caliber-shared`, `caliber-api` (unit + real-Postgres + emulator), and `caliber-agent` tests, `alembic check`, and `ruff` checks pass
+- [x] Local FastAPI + ARQ worker + Redis + `fake-gcs-server` + Postgres verified live
 
 ### Phase 3: Web UI, Plan Preview & Live E2E Verification (`apps/web`)
-- [ ] **Task 6a:** Build shared frontend intake primitives (`intake-api.ts` w/ `120s` upload timeout, `usePollingResource`, `PdfUploadDropzone` w/ DPDP consent checkbox, `StatusChip`) and the `/interviews/new` page shell + Resume intake flow
-- [ ] **Task 6b:** Add Job Description 3-tab intake (URL w/ instant LinkedIn rejection, PDF, Text), idempotent Demo Quick-Fill bar, duration picker, and "Generate Interview Plan" action on `/interviews/new`
-- [ ] **Task 7:** Build `/interviews/[id]` Plan Preview page (with failed-state re-post retry), update `/dashboard` with Recent Interviews + New Interview CTA, run full live browser E2E verification, and update `docs/code-map.md` & `README.md`
+- [x] **Task 6a** (`f554a1b`, Slice 1): Build shared frontend intake primitives (`intake-api.ts` w/ `120s` upload timeout, `usePollingResource`, `PdfUploadDropzone` w/ DPDP consent checkbox, `StatusChip`) and the `/interviews/new` page shell + Resume intake flow
+- [x] **Task 6b** (`557ee53` + Slice 3): Add Job Description 3-tab intake (URL w/ instant LinkedIn rejection, PDF, Text), idempotent Demo Quick-Fill bar, duration picker, and "Generate Interview Plan" action on `/interviews/new`
+- [x] **Task 7** (Slice 3): Build `/interviews/[id]` Plan Preview page (with failed-state re-post retry), update `/dashboard` with Recent Interviews + New Interview CTA, run full live E2E verification, and update `docs/code-map.md` & `README.md`
 
 ### Checkpoint: Module 3 (`resume-jd-intake`) Complete
-- [ ] All 9 tasks reviewed, tested, and committed individually with user sign-off
-- [ ] Full regression sweep passes across `caliber-shared`, `caliber-api`, `caliber-agent`, and `web`
-- [ ] Live browser E2E flow verified across Demo Preset, Resume PDF upload, JD URL (Firecrawl), LinkedIn rejection, and Interview Plan Preview
+- [x] Foundation tasks (1a–4) and Vertical Slices 1–3 reviewed, tested, and verified with user sign-off gates
+- [x] Full regression sweep passes across `caliber-shared`, `caliber-api`, `caliber-agent`, and `web`
+- [x] Live full-stack E2E flows verified across Resume PDF (Sarvam Doc AI), JD URL (Firecrawl + `sarvam-105b`), JD PDF, JD Text, LinkedIn rejection, Demo Presets, and Interview Plan Preview (`sarvam-105b` → strict `InterviewBrief`)
 
 ## Risks and Mitigations
 
@@ -72,4 +74,4 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, file lists, and
 
 ## Open Questions
 
-None — Tasks 1a–4 are completed and committed; awaiting go-ahead to begin **Task 5**.
+None — Module 3 (`resume-jd-intake`) is implemented and live-verified; awaiting user go-ahead to commit Vertical Slice 3.

@@ -139,12 +139,74 @@ export interface ApplyDemoPresetResponse {
   job_description: JobDescriptionDetail;
 }
 
+export type TopicCategory =
+  | "resume_deep_dive"
+  | "jd_technical"
+  | "memory_probe";
+
+export interface InterviewTopic {
+  id: string;
+  category: TopicCategory;
+  title: string;
+  opening_question: string;
+  key_concepts_to_probe: string[];
+  nudge_hints: string[];
+  target_minutes: number;
+}
+
+export interface MemoryProbe {
+  topic: string;
+  past_mistake: string;
+  expected_mastery: string;
+}
+
+export interface InterviewBrief {
+  brief_id: string;
+  candidate_name: string;
+  role_title: string;
+  company_context: string;
+  target_duration_min: number;
+  candidate_summary: string;
+  keyterms: string[];
+  topics: InterviewTopic[];
+  past_mistakes: MemoryProbe[];
+}
+
+export interface InterviewSummary {
+  id: string;
+  resume_id: string | null;
+  job_description_id: string | null;
+  role_title: string;
+  company_name: string | null;
+  target_duration_min: number;
+  status: InterviewStatus;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InterviewDetail extends InterviewSummary {
+  interview_plan_json: InterviewBrief | null;
+}
+
+export interface InterviewListResponse {
+  items: InterviewSummary[];
+}
+
+export interface CreateInterviewPayload {
+  resume_id: string;
+  job_description_id: string;
+  target_duration_min: number;
+}
+
 export const intakeQueryKeys = {
   resumes: () => ["resumes"] as const,
   resume: (id: string) => ["resumes", id] as const,
   jobDescriptions: () => ["job-descriptions"] as const,
   jobDescription: (id: string) => ["job-descriptions", id] as const,
   demoPresets: () => ["demo-presets"] as const,
+  interviews: () => ["interviews"] as const,
+  interview: (id: string) => ["interviews", id] as const,
 };
 
 export function isInProgressStatus(status: string | undefined | null): boolean {
@@ -368,4 +430,43 @@ export async function applyDemoPreset(
     `/api/demo/presets/${presetId}`,
   );
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// Interviews (Plan Generation & Preview) API
+// ---------------------------------------------------------------------------
+
+export async function createInterview(
+  payload: CreateInterviewPayload,
+): Promise<InterviewDetail> {
+  const { data } = await apiClient.post<InterviewDetail>(
+    "/api/interviews",
+    payload,
+  );
+  return data;
+}
+
+export async function listInterviews(
+  signal?: AbortSignal,
+): Promise<InterviewSummary[]> {
+  const { data } = await apiClient.get<InterviewListResponse>(
+    "/api/interviews",
+    { signal },
+  );
+  return data.items;
+}
+
+export async function getInterview(
+  interviewId: string,
+  signal?: AbortSignal,
+): Promise<InterviewDetail> {
+  const { data } = await apiClient.get<InterviewDetail>(
+    `/api/interviews/${interviewId}`,
+    { signal },
+  );
+  return data;
+}
+
+export async function deleteInterview(interviewId: string): Promise<void> {
+  await apiClient.delete(`/api/interviews/${interviewId}`);
 }

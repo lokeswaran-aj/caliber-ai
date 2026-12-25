@@ -1,0 +1,162 @@
+"use client";
+
+import { StatusChip } from "@/components/intake/status-chip";
+import { getApiErrorMessage } from "@/lib/api-client";
+import {
+  deleteInterview,
+  intakeQueryKeys,
+  listInterviews,
+} from "@/lib/intake-api";
+import { Alert, Button, Card, Skeleton, Spinner } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState } from "react";
+
+export function RecentInterviewsCard() {
+  const queryClient = useQueryClient();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const interviewsQuery = useQuery({
+    queryKey: intakeQueryKeys.interviews(),
+    queryFn: ({ signal }) => listInterviews(signal),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (interviewId: string) => {
+      setDeletingId(interviewId);
+      setDeleteError(null);
+      await deleteInterview(interviewId);
+      return interviewId;
+    },
+    onSuccess: (deletedId) => {
+      setDeletingId(null);
+      queryClient.removeQueries({
+        queryKey: intakeQueryKeys.interview(deletedId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: intakeQueryKeys.interviews(),
+      });
+    },
+    onError: (err) => {
+      setDeletingId(null);
+      setDeleteError(getApiErrorMessage(err));
+    },
+  });
+
+  const interviews = interviewsQuery.data ?? [];
+
+  return (
+    <Card>
+      <Card.Header className="flex-row flex-wrap items-center justify-between gap-3">
+        <div>
+          <Card.Title>Recent Interview Plans</Card.Title>
+          <Card.Description>
+            Personalized technical interview briefs ready to review or launch
+          </Card.Description>
+        </div>
+        <Link
+          href="/interviews/new"
+          className="inline-flex h-9 items-center justify-center rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
+        >
+          + New Mock Interview
+        </Link>
+      </Card.Header>
+
+      <Card.Content className="space-y-3">
+        {deleteError ? (
+          <Alert status="danger" role="alert">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>Could not delete interview</Alert.Title>
+              <Alert.Description>{deleteError}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : null}
+
+        {interviewsQuery.isPending ? (
+          <div className="space-y-2.5" role="status" aria-busy="true">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        ) : interviewsQuery.isError ? (
+          <Alert status="danger" role="alert">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>Could not load recent interviews</Alert.Title>
+              <Alert.Description>
+                {getApiErrorMessage(interviewsQuery.error)}
+              </Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : interviews.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-separator px-4 py-8 text-center">
+            <p className="text-sm font-medium text-foreground">
+              No interview plans yet
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              Upload your resume and a target job description — or try a
+              one-click demo preset — to generate your first tailored interview
+              brief.
+            </p>
+            <div className="mt-4">
+              <Link
+                href="/interviews/new"
+                className="inline-flex h-9 items-center justify-center rounded-full bg-surface-secondary px-4 text-sm font-medium text-foreground transition-colors hover:bg-separator"
+              >
+                Create Your First Interview Plan &rarr;
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <ul className="space-y-2.5">
+            {interviews.map((iv) => {
+              const isDeletingThis = deletingId === iv.id;
+              return (
+                <li
+                  key={iv.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator bg-surface p-3.5 transition-colors hover:bg-surface-secondary/50"
+                >
+                  <Link
+                    href={`/interviews/${iv.id}`}
+                    className="flex min-w-0 flex-1 flex-col"
+                  >
+                    <span className="truncate text-sm font-semibold text-foreground">
+                      {iv.role_title}
+                    </span>
+                    <span className="mt-0.5 truncate text-xs text-muted">
+                      {[iv.company_name, `${iv.target_duration_min} min`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </Link>
+
+                  <div className="flex items-center gap-2">
+                    <StatusChip status={iv.status} size="sm" />
+                    <Link
+                      href={`/interviews/${iv.id}`}
+                      className="rounded-full px-3 py-1 text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                    >
+                      View Plan
+                    </Link>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      isPending={isDeletingThis}
+                      isDisabled={deleteMutation.isPending}
+                      onPress={() => deleteMutation.mutate(iv.id)}
+                    >
+                      {({ isPending }) =>
+                        isPending ? <Spinner size="sm" /> : "Delete"
+                      }
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card.Content>
+    </Card>
+  );
+}

@@ -6,6 +6,7 @@ Real-time English voice technical mock interview platform powered by **LiveKit A
 
 - **Module 1 (`voice-agent`) — Complete:** 3-phase voice interviewer (`IntroAgent` → `TechnicalInterviewerAgent` → `WrapUpAgent`) with code-owned state, per-topic dynamic instructions, over-budget pacing reminders, local-only `RecorderIO` audio capture (`record=False`, zero Cloud uploads), centered mono MP3 downmixing (48 kHz / 64 kbps), and audio-synced JSON session exports.
 - **Module 2 (`web-auth-foundation`) — Complete:** Local Docker PostgreSQL, Next.js App Router + Tailwind CSS v4 + HeroUI v3 web app (`apps/web`) with Better Auth email/password auth and `EdDSA` JWT/JWKS, FastAPI backend (`apps/api`) with async SQLAlchemy (`psycopg`), Alembic baseline + Better Auth table guards, stateless `EdDSA` JWKS verification (`GET /health`, `GET /api/me`), and server-guarded `/dashboard`.
+- **Module 3 (`resume-jd-intake`) — Complete:** Shared Pydantic contract & async GCS storage package (`packages/caliber-shared`), local Docker `redis` + `fake-gcs-server`, async ARQ background worker (`extract_resume_job`, `extract_job_description_job`, `generate_interview_plan_job`, `reap_stale_jobs`), Sarvam Document AI PDF extraction + Firecrawl URL scraping (with LinkedIn guard) + `sarvam-105b` two-step interview planner, idempotent Demo Quick-Fill presets, `/interviews/new` setup studio, `/interviews/[id]` Plan Preview, and `/dashboard` Recent Interviews.
 
 ## Quick Start
 
@@ -13,24 +14,24 @@ Real-time English voice technical mock interview platform powered by **LiveKit A
 
 - Python `>=3.12` and [`uv`](https://docs.astral.sh/uv/)
 - Node.js `>=24` and [`pnpm`](https://pnpm.io/) (`pnpm@12`)
-- Docker Desktop (for local PostgreSQL)
+- Docker Desktop (for local PostgreSQL, Redis, and `fake-gcs-server`)
 - [LiveKit CLI (`lk`)](https://docs.livekit.io/home/cli/cli-setup/) (for voice agent console/dev mode)
-- A `SARVAM_API_KEY` (and `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` for `dev` / room mode)
+- A `SARVAM_API_KEY` (plus `FIRECRAWL_API_KEY` for job URL scraping and `LIVEKIT_*` for voice `dev` / room mode)
 
 ### 1. Environment & Dependencies
 
 ```bash
 cp .env.example .env
-# Fill in SARVAM_API_KEY (and LIVEKIT_* for voice dev mode) and a strong BETTER_AUTH_SECRET in .env
+# Fill in SARVAM_API_KEY, FIRECRAWL_API_KEY (and LIVEKIT_* for voice dev mode), and a strong BETTER_AUTH_SECRET in .env
 uv sync --all-packages
 pnpm install
 ```
 
-### 2. Start PostgreSQL & Run Migrations
+### 2. Start Local Services & Run Migrations
 
 ```bash
-# Start local Postgres on 127.0.0.1:5432
-docker compose up -d --wait postgres
+# Start local Postgres (5432), Redis (6379), and fake-gcs-server (4443)
+docker compose up -d --wait postgres redis fake-gcs-server
 
 # Create Better Auth tables (user, session, account, verification, jwks)
 pnpm --filter web exec better-auth migrate --yes
@@ -39,15 +40,18 @@ pnpm --filter web exec better-auth migrate --yes
 uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head
 ```
 
-### 3. Run the Web App & Backend API
+### 3. Run the Backend API, ARQ Worker & Web App
 
-Run each server in its own terminal:
+Run each process in its own terminal:
 
 ```bash
-# FastAPI backend on http://localhost:8000 (GET /health, GET /api/me)
+# FastAPI backend on http://localhost:8000 (/health, /api/me, /api/resumes, /api/job-descriptions, /api/demo/presets, /api/interviews)
 uv run --directory apps/api fastapi dev
 
-# Next.js web app on http://localhost:3000 (/, /sign-in, /sign-up, /dashboard)
+# ARQ background worker (Resume/JD extraction, Interview Plan generation, stale-job reaper)
+uv run --package caliber-api arq caliber_api.worker.WorkerSettings
+
+# Next.js web app on http://localhost:3000 (/, /sign-in, /sign-up, /dashboard, /interviews/new, /interviews/[id])
 pnpm --filter web dev
 ```
 
@@ -66,18 +70,22 @@ lk agent dev apps/agent/src/caliber_agent/server.py
 ## Tests, Linting & Builds
 
 ```bash
-# Backend API tests, Alembic drift check, lint & format
-uv run --package caliber-api pytest apps/api/tests -v
+# Shared schemas & fake-gcs-server storage tests
+uv run --package caliber-shared pytest packages/caliber-shared/tests -v
+
+# Backend API & ARQ worker tests (offline + real-Postgres), Alembic drift check
+uv run --package caliber-api pytest apps/api/tests -m "not live" -v
 uv run --package caliber-api alembic -c apps/api/alembic.ini check
-uv run --package caliber-api ruff check apps/api/ && uv run --package caliber-api ruff format --check apps/api/
+
+# Python lint & format across all packages
+uv run ruff check packages/caliber-shared apps/api apps/agent && uv run ruff format --check packages/caliber-shared apps/api apps/agent
 
 # Web app typecheck, lint & production build
 # (Next.js build requires DATABASE_URL in .env or the environment; a placeholder URL works for CI)
 pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build
 
-# Voice agent fast offline tests (no network calls) + lint & format
+# Voice agent fast offline tests (no network calls)
 uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v
-uv run --package caliber-agent ruff check apps/agent/ && uv run --package caliber-agent ruff format --check apps/agent/
 
 # Voice agent full suite including live Sarvam LLM workflow tests (requires SARVAM_API_KEY)
 uv run --package caliber-agent pytest apps/agent/tests -v
@@ -113,3 +121,4 @@ See [docs/deployment.md](./docs/deployment.md) for the complete operational runb
 - [spec/capability-map.md](./spec/capability-map.md) — Seven-module vertical build roadmap
 - [spec/SPEC-voice-agent.md](./spec/SPEC-voice-agent.md) — Module 1 (`voice-agent`) specification
 - [spec/SPEC-web-auth-foundation.md](./spec/SPEC-web-auth-foundation.md) — Module 2 (`web-auth-foundation`) specification
+- [spec/SPEC-resume-jd-intake.md](./spec/SPEC-resume-jd-intake.md) — Module 3 (`resume-jd-intake`) specification

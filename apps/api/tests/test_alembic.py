@@ -48,3 +48,18 @@ def test_include_object_allows_app_table_and_fk_referencing_better_auth_user() -
     assert alembic_include_object(user_stub, "user", "table", False, None) is False
     assert alembic_include_object(resumes, "resumes", "table", False, None) is True
     assert alembic_include_object(fk, fk.name, "foreign_key_constraint", False, None) is True
+
+
+def test_real_base_metadata_excludes_user_stub_and_includes_module3_tables() -> None:
+    import caliber_api.models  # noqa: F401
+    from caliber_api.db import Base
+
+    assert "user" in Base.metadata.tables
+    assert {"resumes", "job_descriptions", "interviews"}.issubset(Base.metadata.tables.keys())
+
+    user_table = Base.metadata.tables["user"]
+    assert alembic_include_object(user_table, "user", "table", False, None) is False
+
+    for table_name in ("resumes", "job_descriptions", "interviews"):
+        table = Base.metadata.tables[table_name]
+        assert alembic_include_object(table, table_name, "table", False, None) is True

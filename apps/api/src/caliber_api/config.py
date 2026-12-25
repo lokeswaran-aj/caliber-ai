@@ -30,7 +30,24 @@ class ApiSettings(BaseSettings):
     )
     db_connect_timeout_sec: int = 5
 
-    @field_validator("better_auth_url", "better_auth_jwks_url", mode="after")
+    # Object Storage (fake-gcs-server locally; unset STORAGE_EMULATOR_HOST in GCP)
+    gcs_bucket_name: str = "caliber-ai-local"
+    storage_emulator_host: str | None = None
+
+    # Redis + ARQ background worker
+    redis_url: str = "redis://127.0.0.1:6379/0"
+
+    # External AI / scraping credentials
+    sarvam_api_key: str | None = None
+    firecrawl_api_key: str | None = None
+
+    # Intake & concurrency limits
+    max_pdf_upload_bytes: int = 10 * 1024 * 1024
+    max_active_jobs_per_user: int = 3
+
+    @field_validator(
+        "better_auth_url", "better_auth_jwks_url", "storage_emulator_host", mode="after"
+    )
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:
         if value is None:

@@ -7,6 +7,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
+import caliber_api.models  # noqa: F401
 from caliber_api.config import get_settings
 from caliber_api.db import Base, alembic_include_name, alembic_include_object
 

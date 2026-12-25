@@ -363,6 +363,28 @@ async def test_sarvam_extract_text_repair_retry_and_truncation_guard() -> None:
         )
     assert "truncated" in trunc_exc.value.user_message.lower()
 
+    # Schema echo ('properties' + 'type': 'object') triggers automatic repair retry.
+    schema_echo = json.dumps({"type": "object", "properties": {"role_title": {"type": "string"}}})
+    client.chat.completions_v2.reset_mock()
+    client.chat.completions_v2.side_effect = [
+        SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content=schema_echo),
+                )
+            ]
+        ),
+        SimpleNamespace(choices=[good_choice]),
+    ]
+    repaired = await extractor.extract_text_to_model(
+        text="We are hiring a Full-Stack Engineer skilled in TypeScript and PostgreSQL.",
+        model_cls=ExtractedJobDescription,
+        system_prompt=JD_TEXT_SYSTEM_PROMPT,
+    )
+    assert repaired.role_title == "Full-Stack Engineer"
+    assert client.chat.completions_v2.call_count == 2
+
 
 # ---------------------------------------------------------------------------
 # FirecrawlScraper

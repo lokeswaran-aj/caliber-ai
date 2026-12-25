@@ -51,9 +51,9 @@ export default async function NewInterviewPage() {
               Prepare Your Mock Interview
             </h1>
             <p className="mt-1.5 text-sm text-muted">
-              Upload your resume so Caliber AI extracts your real projects,
-              experience, and technical stack for personalized interview
-              questions.
+              Upload your resume and add a target job description (URL, PDF,
+              pasted text, or a quick demo preset) so Caliber AI tailors every
+              interview question to your background.
             </p>
           </div>
           <Link

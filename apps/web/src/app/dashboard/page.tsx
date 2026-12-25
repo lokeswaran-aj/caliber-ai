@@ -109,22 +109,22 @@ export default async function DashboardPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Card>
               <Card.Header className="flex-row items-center justify-between gap-2">
-                <Card.Title>Resume &amp; Interview Setup</Card.Title>
+                <Card.Title>Resume &amp; Job Description Intake</Card.Title>
                 <Chip color="accent" variant="soft" size="sm">
                   Available
                 </Chip>
               </Card.Header>
               <Card.Content className="space-y-4">
                 <p className="text-sm leading-relaxed text-muted">
-                  Upload your PDF resume for structured Sarvam Document AI
-                  extraction so interview questions adapt to your real projects.
+                  Upload your resume, add a target job description via URL, PDF,
+                  or text, or load a one-click demo preset.
                 </p>
                 <div>
                   <Link
                     href="/interviews/new"
                     className="inline-flex h-9 items-center justify-center rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
                   >
-                    Start Resume Intake &rarr;
+                    Open Interview Setup &rarr;
                   </Link>
                 </div>
               </Card.Content>

@@ -4,6 +4,12 @@ import { apiClient } from "@/lib/api-client";
 
 export const PDF_UPLOAD_TIMEOUT_MS = 120_000;
 export const MAX_PDF_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MIN_JD_TEXT_CHARS = 50;
+export const MAX_JD_TEXT_CHARS = 40_000;
+export const MAX_JD_URL_LENGTH = 2048;
+
+export const LINKEDIN_URL_ERROR_MESSAGE =
+  "LinkedIn job links can't be extracted automatically — please copy-paste the job description text or upload a PDF instead.";
 
 export type DocumentStatus = "queued" | "processing" | "ready" | "failed";
 export type InterviewStatus = "queued" | "generating_plan" | "ready" | "failed";
@@ -77,9 +83,68 @@ export interface ResumeListResponse {
   items: ResumeSummary[];
 }
 
+export interface ExtractedJobDescription {
+  role_title: string | null;
+  company_name: string | null;
+  company_summary: string | null;
+  location: string | null;
+  experience_level: string | null;
+  employment_type: string | null;
+  role_summary: string | null;
+  responsibilities: string[];
+  required_skills: string[];
+  preferred_skills: string[];
+  tech_stack: string[];
+  interview_focus_areas: string[];
+}
+
+export interface JobDescriptionSummary {
+  id: string;
+  source_type: string;
+  demo_preset_id: string | null;
+  source_url: string | null;
+  original_filename: string | null;
+  file_size_bytes: number | null;
+  status: DocumentStatus;
+  error_message: string | null;
+  role_title: string | null;
+  company_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JobDescriptionDetail extends JobDescriptionSummary {
+  extracted_json: ExtractedJobDescription | null;
+}
+
+export interface JobDescriptionListResponse {
+  items: JobDescriptionSummary[];
+}
+
+export interface DemoPresetSummary {
+  preset_id: string;
+  label: string;
+  role_title: string;
+  company_name: string;
+  description: string;
+}
+
+export interface DemoPresetListResponse {
+  items: DemoPresetSummary[];
+}
+
+export interface ApplyDemoPresetResponse {
+  preset_id: string;
+  resume: ResumeDetail;
+  job_description: JobDescriptionDetail;
+}
+
 export const intakeQueryKeys = {
   resumes: () => ["resumes"] as const,
   resume: (id: string) => ["resumes", id] as const,
+  jobDescriptions: () => ["job-descriptions"] as const,
+  jobDescription: (id: string) => ["job-descriptions", id] as const,
+  demoPresets: () => ["demo-presets"] as const,
 };
 
 export function isInProgressStatus(status: string | undefined | null): boolean {
@@ -106,6 +171,68 @@ export function formatFileSize(bytes: number | null | undefined): string {
   }
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+function isIpv4Literal(host: string): boolean {
+  const parts = host.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  return parts.every((part) => {
+    if (!/^\d+$/.test(part)) {
+      return false;
+    }
+    const num = Number(part);
+    return num >= 0 && num <= 255;
+  });
+}
+
+export function validateClientJdUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return "Please enter a job posting URL.";
+  }
+  if (trimmed.length > MAX_JD_URL_LENGTH) {
+    return `Job URL must be ${MAX_JD_URL_LENGTH} characters or fewer.`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return "Please enter a valid http:// or https:// job posting URL.";
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "Please enter a valid http:// or https:// job posting URL.";
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  if (
+    host === "linkedin.com" ||
+    host.endsWith(".linkedin.com") ||
+    host === "lnkd.in" ||
+    host.endsWith(".lnkd.in")
+  ) {
+    return LINKEDIN_URL_ERROR_MESSAGE;
+  }
+
+  if (
+    !host.includes(".") ||
+    host.includes(":") ||
+    isIpv4Literal(host) ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".localhost")
+  ) {
+    return "Please enter a public website URL for the job posting.";
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Resume API
+// ---------------------------------------------------------------------------
 
 export async function listResumes(
   signal?: AbortSignal,
@@ -145,4 +272,100 @@ export async function uploadResume(file: File): Promise<ResumeDetail> {
 
 export async function deleteResume(resumeId: string): Promise<void> {
   await apiClient.delete(`/api/resumes/${resumeId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Job Description API
+// ---------------------------------------------------------------------------
+
+export async function listJobDescriptions(
+  signal?: AbortSignal,
+): Promise<JobDescriptionSummary[]> {
+  const { data } = await apiClient.get<JobDescriptionListResponse>(
+    "/api/job-descriptions",
+    { signal },
+  );
+  return data.items;
+}
+
+export async function getJobDescription(
+  jdId: string,
+  signal?: AbortSignal,
+): Promise<JobDescriptionDetail> {
+  const { data } = await apiClient.get<JobDescriptionDetail>(
+    `/api/job-descriptions/${jdId}`,
+    { signal },
+  );
+  return data;
+}
+
+export async function createJobDescriptionFromUrl(
+  sourceUrl: string,
+): Promise<JobDescriptionDetail> {
+  const { data } = await apiClient.post<JobDescriptionDetail>(
+    "/api/job-descriptions",
+    {
+      source_type: "url",
+      source_url: sourceUrl.trim(),
+    },
+  );
+  return data;
+}
+
+export async function createJobDescriptionFromText(
+  rawText: string,
+): Promise<JobDescriptionDetail> {
+  const { data } = await apiClient.post<JobDescriptionDetail>(
+    "/api/job-descriptions",
+    {
+      source_type: "text",
+      raw_text: rawText.trim(),
+    },
+  );
+  return data;
+}
+
+export async function uploadJobDescriptionPdf(
+  file: File,
+): Promise<JobDescriptionDetail> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const { data } = await apiClient.post<JobDescriptionDetail>(
+    "/api/job-descriptions/upload",
+    formData,
+    {
+      timeout: PDF_UPLOAD_TIMEOUT_MS,
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    },
+  );
+  return data;
+}
+
+export async function deleteJobDescription(jdId: string): Promise<void> {
+  await apiClient.delete(`/api/job-descriptions/${jdId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Demo Presets API
+// ---------------------------------------------------------------------------
+
+export async function listDemoPresets(
+  signal?: AbortSignal,
+): Promise<DemoPresetSummary[]> {
+  const { data } = await apiClient.get<DemoPresetListResponse>(
+    "/api/demo/presets",
+    { signal },
+  );
+  return data.items;
+}
+
+export async function applyDemoPreset(
+  presetId: string,
+): Promise<ApplyDemoPresetResponse> {
+  const { data } = await apiClient.post<ApplyDemoPresetResponse>(
+    `/api/demo/presets/${presetId}`,
+  );
+  return data;
 }

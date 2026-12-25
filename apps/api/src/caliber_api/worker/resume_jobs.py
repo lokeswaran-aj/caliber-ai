@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 from uuid import UUID
@@ -11,20 +10,15 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from caliber_api.models import DocumentStatus, Resume, utcnow
-from caliber_api.services import (
-    NonRetryableExtractionError,
-    SarvamExtractor,
-    TransientExtractionError,
-)
+from caliber_api.services import SarvamExtractor
 from caliber_api.services.sarvam_extract import RESUME_DOC_AI_INSTRUCTIONS
 from caliber_api.worker.common import (
-    STALE_JOB_ERROR_MESSAGE,
-    get_deadline_sec,
-    handle_retryable_failure,
+    build_doc_ai_idempotency_key,
     mark_row_failed,
+    run_worker_job,
 )
 from caliber_shared.schemas import ExtractedResume
-from caliber_shared.storage import ObjectNotFoundError, ObjectStorage, StorageError
+from caliber_shared.storage import ObjectStorage
 
 logger = logging.getLogger("caliber_api.worker.resume")
 
@@ -60,6 +54,7 @@ async def extract_resume_job(ctx: dict[str, Any], resume_id_str: str) -> None:
 
     gcs_key, original_filename = claimed
     if not gcs_key:
+        logger.error("Resume %s has no gcs_key; marking failed.", resume_id)
         await mark_row_failed(
             session_factory,
             Resume,
@@ -68,74 +63,48 @@ async def extract_resume_job(ctx: dict[str, Any], resume_id_str: str) -> None:
         )
         return
 
-    # External I/O outside any open DB transaction with an internal deadline < job_timeout.
-    try:
-        async with asyncio.timeout(get_deadline_sec(ctx)):
-            pdf_bytes = await storage.download_bytes(gcs_key)
-            extracted = await extractor.extract_pdf_to_model(
-                pdf_bytes=pdf_bytes,
-                filename=original_filename or "resume.pdf",
-                model_cls=ExtractedResume,
-                instructions=RESUME_DOC_AI_INSTRUCTIONS,
-                idempotency_key=f"resume-{resume_id}",
-                not_usable_message=(
-                    "We couldn't extract resume sections from this PDF. Please upload a "
-                    "readable text-based resume PDF."
-                ),
-            )
-    except ObjectNotFoundError:
-        await mark_row_failed(
-            session_factory,
-            Resume,
-            resume_id,
-            "The uploaded resume file could not be found. Please upload it again.",
+    async def _extract() -> ExtractedResume:
+        idempotency_key = await build_doc_ai_idempotency_key(ctx, "resume", resume_id)
+        pdf_bytes = await storage.download_bytes(gcs_key)
+        return await extractor.extract_pdf_to_model(
+            pdf_bytes=pdf_bytes,
+            filename=original_filename or "resume.pdf",
+            model_cls=ExtractedResume,
+            instructions=RESUME_DOC_AI_INSTRUCTIONS,
+            idempotency_key=idempotency_key,
+            not_usable_message=(
+                "We couldn't extract resume sections from this PDF. Please upload a "
+                "readable text-based resume PDF."
+            ),
         )
-        return
-    except NonRetryableExtractionError as exc:
-        await mark_row_failed(session_factory, Resume, resume_id, exc.user_message)
-        return
-    except TransientExtractionError as exc:
-        await handle_retryable_failure(
-            ctx,
-            session_factory=session_factory,
-            model_cls=Resume,
-            row_id=resume_id,
-            user_message=exc.user_message,
-            exc=exc,
-        )
-        return
-    except (StorageError, TimeoutError) as exc:
-        await handle_retryable_failure(
-            ctx,
-            session_factory=session_factory,
-            model_cls=Resume,
-            row_id=resume_id,
-            user_message=STALE_JOB_ERROR_MESSAGE
-            if isinstance(exc, TimeoutError)
-            else "Temporary storage error while reading your resume. Please try again.",
-            exc=exc,
-        )
-        return
-    except Exception:
-        logger.exception("Unexpected failure in extract_resume_job for %s", resume_id)
-        await mark_row_failed(
-            session_factory,
-            Resume,
-            resume_id,
-            "Resume extraction failed unexpectedly. Please try again.",
-        )
-        return
 
-    # Session 2: conditional UPDATE safely no-ops if user deleted the row mid-job.
-    async with session_factory() as session:
-        await session.execute(
-            update(Resume)
-            .where(Resume.id == resume_id)
-            .values(
-                status=DocumentStatus.READY.value,
-                error_message=None,
-                extracted_json=extracted.model_dump(mode="json"),
-                updated_at=utcnow(),
+    async def _persist(extracted: ExtractedResume) -> None:
+        async with session_factory() as session:
+            await session.execute(
+                update(Resume)
+                .where(Resume.id == resume_id)
+                .values(
+                    status=DocumentStatus.READY.value,
+                    error_message=None,
+                    extracted_json=extracted.model_dump(mode="json"),
+                    updated_at=utcnow(),
+                )
             )
-        )
-        await session.commit()
+            await session.commit()
+
+    await run_worker_job(
+        ctx,
+        job_logger=logger,
+        job_name="extract_resume_job",
+        session_factory=session_factory,
+        model_cls=Resume,
+        row_id=resume_id,
+        work_fn=_extract,
+        persist_fn=_persist,
+        doc_ai_prefix="resume",
+        not_found_message="The uploaded resume file could not be found. Please upload it again.",
+        storage_retry_message=(
+            "Temporary storage error while reading your resume. Please try again."
+        ),
+        unexpected_message="Resume extraction failed unexpectedly. Please try again.",
+    )

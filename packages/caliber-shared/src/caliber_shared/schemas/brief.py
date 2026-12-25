@@ -8,7 +8,6 @@ from pydantic import BeforeValidator, Field, StringConstraints, model_validator
 
 from caliber_shared.schemas.common import (
     CleanStringList,
-    CleanText,
     OptionalText,
     SanitizedModel,
     none_to_empty_list,
@@ -61,6 +60,28 @@ class InterviewBrief(SanitizedModel):
         return self
 
 
+def _coerce_optional_minutes(value: object) -> int | None:
+    """Coerce int, float, or numeric string to an int; return None for blank/invalid values."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return round(value)
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        try:
+            return round(float(cleaned))
+        except ValueError:
+            return None
+    return None
+
+
+OptionalMinutes = Annotated[int | None, BeforeValidator(_coerce_optional_minutes)]
+
+
 class InterviewTopicDraft(SanitizedModel):
     """Lenient LLM-generated topic draft before deterministic planner normalization."""
 
@@ -68,32 +89,28 @@ class InterviewTopicDraft(SanitizedModel):
         default=None,
         description="Short kebab-case topic identifier (e.g., resume-distributed-cache).",
     )
-    category: TopicCategory = Field(
+    category: OptionalText = Field(
         default="jd_technical",
-        description="Topic category: resume_deep_dive, jd_technical, or memory_probe.",
+        description="Topic category: resume_deep_dive or jd_technical.",
     )
-    title: CleanText = Field(
-        min_length=1,
+    title: OptionalText = Field(
+        default=None,
         description="Concise technical topic title (3-8 words).",
     )
-    opening_question: CleanText = Field(
-        min_length=1,
+    opening_question: OptionalText = Field(
+        default=None,
         description="Direct, natural spoken opening question grounded in the resume or JD.",
     )
     key_concepts_to_probe: CleanStringList = Field(
         default_factory=list,
-        min_length=1,
         description="Specific technical concepts and trade-offs to probe during this topic.",
     )
     nudge_hints: CleanStringList = Field(
         default_factory=list,
-        min_length=1,
         description="Follow-up nudge questions if the candidate gets stuck or stays high-level.",
     )
-    target_minutes: int = Field(
+    target_minutes: OptionalMinutes = Field(
         default=4,
-        ge=1,
-        le=30,
         description="Suggested minutes to spend on this topic.",
     )
 
@@ -105,12 +122,12 @@ class InterviewPlanDraft(SanitizedModel):
         default=None,
         description="Target role title for the interview.",
     )
-    company_context: CleanText = Field(
-        min_length=1,
+    company_context: OptionalText = Field(
+        default=None,
         description="1-2 sentence summary of the hiring company and engineering environment.",
     )
-    candidate_summary: CleanText = Field(
-        min_length=1,
+    candidate_summary: OptionalText = Field(
+        default=None,
         description="1-2 sentence summary of the candidate's relevant background and strengths.",
     )
     keyterms: CleanStringList = Field(
@@ -121,6 +138,10 @@ class InterviewPlanDraft(SanitizedModel):
         ),
     )
     topics: Annotated[list[InterviewTopicDraft], BeforeValidator(none_to_empty_list)] = Field(
-        min_length=1,
+        default_factory=list,
         description="Ordered list of focused technical interview topics.",
     )
+
+    def has_usable_content(self) -> bool:
+        """Return True if at least one topic has both a non-empty title and opening question."""
+        return any(bool(topic.title and topic.opening_question) for topic in self.topics)

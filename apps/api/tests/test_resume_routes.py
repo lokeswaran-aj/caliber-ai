@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
@@ -215,3 +216,55 @@ async def test_upload_resume_validation_concurrency_and_queue_failure(
     )
     assert cap_resp.status_code == 429
     assert cap_resp.json()["error"]["code"] == "TOO_MANY_REQUESTS"
+
+
+async def test_resume_upload_concurrency_cap_consent_and_deleted_user_401(
+    api_client: httpx.AsyncClient,
+    pg_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "resume-concurrent")
+        await session.commit()
+
+    _install_route_overrides(pg_session_factory, user_id=user_id)
+
+    # 1. Explicit consent_accepted=false rejected with 422 CONSENT_REQUIRED.
+    no_consent = await api_client.post(
+        "/api/resumes",
+        files={"file": ("no-consent.pdf", SAMPLE_PDF_BYTES, "application/pdf")},
+        data={"consent_accepted": "false"},
+    )
+    assert no_consent.status_code == 422
+    assert no_consent.json()["error"]["code"] == "CONSENT_REQUIRED"
+
+    # 2. 6 parallel uploads against cap of 3 accept at most 3 (advisory lock prevents bypass).
+    responses = await asyncio.gather(
+        *[
+            api_client.post(
+                "/api/resumes",
+                files={"file": (f"par-{idx}.pdf", SAMPLE_PDF_BYTES, "application/pdf")},
+                data={"consent_accepted": "true", "consent_version": "2026-04-v1"},
+            )
+            for idx in range(6)
+        ]
+    )
+    statuses = [resp.status_code for resp in responses]
+    assert statuses.count(202) == 3
+    assert statuses.count(429) == 3
+
+    # Verify accepted rows persisted consent metadata.
+    accepted_id = UUID(next(r.json()["id"] for r in responses if r.status_code == 202))
+    async with pg_session_factory() as session:
+        row = await session.get(Resume, accepted_id)
+        assert row is not None
+        assert row.consent_accepted_at is not None
+        assert row.consent_version == "2026-04-v1"
+
+    # 3. Valid JWT for a deleted/unknown user returns 401 UNAUTHORIZED (not 500).
+    _install_route_overrides(pg_session_factory, user_id="deleted-ghost-user")
+    ghost_resp = await api_client.post(
+        "/api/resumes",
+        files={"file": ("ghost.pdf", SAMPLE_PDF_BYTES, "application/pdf")},
+    )
+    assert ghost_resp.status_code == 401
+    assert ghost_resp.json()["error"]["code"] == "UNAUTHORIZED"

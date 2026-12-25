@@ -22,6 +22,8 @@ class Interview(Base):
     __tablename__ = "interviews"
     __table_args__ = (
         Index("ix_interviews_user_id_created_at_desc", "user_id", desc("created_at")),
+        Index("ix_interviews_resume_id", "resume_id"),
+        Index("ix_interviews_job_description_id", "job_description_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)

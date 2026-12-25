@@ -56,9 +56,18 @@ def validate_jd_url(raw_url: str) -> str:
             message=f"Job URL must be {MAX_JD_URL_LENGTH} characters or fewer.",
         )
 
-    parsed = urlsplit(cleaned)
+    try:
+        parsed = urlsplit(cleaned)
+        hostname = parsed.hostname
+    except ValueError as exc:
+        raise APIError(
+            status_code=422,
+            code="INVALID_URL",
+            message="Please enter a valid http:// or https:// job posting URL.",
+        ) from exc
+
     scheme = parsed.scheme.lower()
-    if scheme not in {"http", "https"} or not parsed.hostname:
+    if scheme not in {"http", "https"} or not hostname:
         raise APIError(
             status_code=422,
             code="INVALID_URL",
@@ -66,7 +75,7 @@ def validate_jd_url(raw_url: str) -> str:
         )
 
     # Strip trailing DNS root dot so `linkedin.com.` cannot bypass host checks.
-    host = parsed.hostname.lower().rstrip(".")
+    host = hostname.lower().rstrip(".")
 
     if _is_linkedin_host(host):
         raise APIError(

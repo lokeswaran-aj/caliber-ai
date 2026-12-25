@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Request, UploadFile
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from caliber_api.config import get_settings
@@ -30,6 +32,7 @@ logger = logging.getLogger("caliber_api.routes.intake")
 QUEUE_UNAVAILABLE_MESSAGE = (
     "Background processing service is temporarily unavailable. Please try again."
 )
+DEFAULT_CONSENT_VERSION = "2026-01"
 
 
 def get_storage(request: Request) -> ObjectStorage:
@@ -40,13 +43,72 @@ def get_storage(request: Request) -> ObjectStorage:
 StorageDep = Annotated[ObjectStorage, Depends(get_storage)]
 
 
+def resolve_consent(
+    *,
+    consent_accepted: bool = True,
+    consent_version: str | None = None,
+) -> tuple[datetime, str]:
+    """Validate explicit processing consent and return ``(accepted_at, version)``."""
+    if not consent_accepted:
+        raise APIError(
+            status_code=422,
+            code="CONSENT_REQUIRED",
+            message="Please confirm processing consent before submitting this document.",
+        )
+    cleaned_version = (consent_version or "").strip()[:32] or DEFAULT_CONSENT_VERSION
+    return utcnow(), cleaned_version
+
+
+def _is_missing_user_fk_error(exc: IntegrityError) -> bool:
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate != "23503":
+        return False
+    diag = getattr(orig, "diag", None)
+    constraint_name = str(getattr(diag, "constraint_name", "") or "").lower()
+    if "user_id" in constraint_name:
+        return True
+    return "user_id" in str(orig).lower() and '"user"' in str(orig).lower()
+
+
+async def handle_user_integrity_error(session: AsyncSession, exc: IntegrityError) -> None:
+    """Roll back and translate deleted-user FK violations into 401 UNAUTHORIZED."""
+    await session.rollback()
+    if _is_missing_user_fk_error(exc):
+        raise APIError(
+            status_code=401,
+            code="UNAUTHORIZED",
+            message="Your account session is no longer valid. Please sign in again.",
+        ) from exc
+    raise exc
+
+
+async def commit_for_user(session: AsyncSession) -> None:
+    """Commit the session, converting deleted-user FK violations into 401 UNAUTHORIZED."""
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await handle_user_integrity_error(session, exc)
+
+
 async def enforce_active_job_limit(
     session: AsyncSession,
     user_id: str,
     *,
     max_active_jobs: int | None = None,
+    lock: bool = True,
 ) -> None:
-    """Reject new background jobs with 429 if user already has too many in-progress jobs."""
+    """Reject new background jobs with 429 if user already has too many in-progress jobs.
+
+    When ``lock=True``, acquires a transaction-scoped per-user PostgreSQL advisory lock so
+    concurrent requests from the same user cannot race past the concurrency cap.
+    """
+    if lock:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"caliber-active-jobs:{user_id}"},
+        )
+
     limit = (
         max_active_jobs if max_active_jobs is not None else get_settings().max_active_jobs_per_user
     )
@@ -144,7 +206,10 @@ async def upload_pdf_and_commit_row(
     gcs_key: str,
     pdf: ValidatedPdfUpload,
 ) -> None:
-    """Upload PDF to GCS, then commit DB row; best-effort delete GCS object if DB commit fails."""
+    """Upload PDF to GCS, then atomically check active-job cap & commit; clean up on error."""
+    # Fast pre-check before uploading bytes to GCS to avoid wasted storage writes when full.
+    await enforce_active_job_limit(session, row.user_id, lock=False)
+
     try:
         await storage.upload_bytes(gcs_key, pdf.data, content_type=pdf.content_type)
     except StorageError as exc:
@@ -155,9 +220,11 @@ async def upload_pdf_and_commit_row(
             message="File storage is temporarily unavailable. Please try again.",
         ) from exc
 
-    session.add(row)
     try:
-        await session.commit()
+        # Re-check under per-user advisory lock in the same transaction as the INSERT.
+        await enforce_active_job_limit(session, row.user_id, lock=True)
+        session.add(row)
+        await commit_for_user(session)
     except Exception:
         await session.rollback()
         try:

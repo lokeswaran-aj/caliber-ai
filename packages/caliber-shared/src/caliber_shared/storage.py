@@ -16,6 +16,7 @@ import asyncio
 
 from google.api_core.exceptions import Conflict, GoogleAPICallError, NotFound
 from google.auth.credentials import AnonymousCredentials
+from google.auth.exceptions import GoogleAuthError
 from google.cloud import storage
 from requests.exceptions import RequestException
 
@@ -43,7 +44,7 @@ class ObjectStorage:
         bucket_name: str,
         *,
         api_endpoint: str | None = None,
-        project: str = "caliber-local",
+        project: str | None = None,
         timeout_sec: float = 10.0,
         client: storage.Client | None = None,
     ) -> None:
@@ -55,20 +56,25 @@ class ObjectStorage:
 
         self.bucket_name = cleaned_bucket
         self.api_endpoint = api_endpoint.strip().rstrip("/") if api_endpoint else None
-        self.project = project
+        self.project = (
+            project if project is not None else ("caliber-local" if self.api_endpoint else None)
+        )
         self.timeout_sec = timeout_sec
         self._client = client
 
     def _get_client(self) -> storage.Client:
         if self._client is None:
-            if self.api_endpoint:
-                self._client = storage.Client(
-                    project=self.project,
-                    credentials=AnonymousCredentials(),
-                    client_options={"api_endpoint": self.api_endpoint},
-                )
-            else:
-                self._client = storage.Client(project=self.project or None)
+            try:
+                if self.api_endpoint:
+                    self._client = storage.Client(
+                        project=self.project or "caliber-local",
+                        credentials=AnonymousCredentials(),
+                        client_options={"api_endpoint": self.api_endpoint},
+                    )
+                else:
+                    self._client = storage.Client(project=self.project)
+            except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
+                raise StorageError(f"Failed to initialize object storage client: {exc}") from exc
         return self._client
 
     def _bucket(self) -> storage.Bucket:
@@ -83,7 +89,7 @@ class ObjectStorage:
                     client.create_bucket(bucket, timeout=self.timeout_sec, retry=None)
                 except Conflict:
                     return
-        except (GoogleAPICallError, RequestException, OSError) as exc:
+        except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
             raise StorageError(f"Failed to ensure bucket '{self.bucket_name}': {exc}") from exc
 
     def _upload_bytes_sync(self, key: str, data: bytes, content_type: str) -> str:
@@ -97,7 +103,7 @@ class ObjectStorage:
                 retry=None,
             )
             return normalized_key
-        except (GoogleAPICallError, RequestException, OSError) as exc:
+        except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
             raise StorageError(
                 f"Failed to upload '{normalized_key}' to '{self.bucket_name}': {exc}"
             ) from exc
@@ -111,7 +117,7 @@ class ObjectStorage:
             raise ObjectNotFoundError(
                 f"Object '{normalized_key}' not found in '{self.bucket_name}'."
             ) from exc
-        except (GoogleAPICallError, RequestException, OSError) as exc:
+        except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
             raise StorageError(
                 f"Failed to download '{normalized_key}' from '{self.bucket_name}': {exc}"
             ) from exc
@@ -124,7 +130,7 @@ class ObjectStorage:
             return True
         except NotFound:
             return False
-        except (GoogleAPICallError, RequestException, OSError) as exc:
+        except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
             raise StorageError(
                 f"Failed to delete '{normalized_key}' from '{self.bucket_name}': {exc}"
             ) from exc

@@ -34,7 +34,7 @@ services:
       start_period: 3s
 
   fake-gcs-server:
-    image: fsouza/fake-gcs-server:latest
+    image: fsouza/fake-gcs-server:1.56.1
     container_name: caliber-ai-gcs
     restart: unless-stopped
     command: ["-scheme", "http", "-port", "4443"]

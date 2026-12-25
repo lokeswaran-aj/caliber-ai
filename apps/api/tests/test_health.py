@@ -242,6 +242,11 @@ async def test_max_body_size_middleware_returns_413_envelope_with_cors_headers()
         body = await request.body()
         return {"size": len(body)}
 
+    @test_app.post("/upload-form")
+    async def _upload_form(request: Request) -> dict[str, int]:
+        form = await request.form()
+        return {"fields": len(form)}
+
     transport = httpx.ASGITransport(app=test_app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         # 1. Content-Length fast-path rejection.
@@ -267,3 +272,27 @@ async def test_max_body_size_middleware_returns_413_envelope_with_cors_headers()
         assert resp_stream.status_code == 413
         assert resp_stream.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
         assert resp_stream.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+        # 3. Chunked multipart/form-data rejection (Starlette multipart parser).
+        async def _chunked_multipart():
+            boundary = b"----TestBoundary123"
+            yield (
+                b"--"
+                + boundary
+                + b'\r\nContent-Disposition: form-data; name="file"; filename="big.pdf"\r\n'
+                b"Content-Type: application/pdf\r\n\r\n"
+            )
+            yield b"%PDF-1.4" + b"z" * 120
+            yield b"\r\n--" + boundary + b"--\r\n"
+
+        resp_mp = await client.post(
+            "/upload-form",
+            content=_chunked_multipart(),
+            headers={
+                "Origin": "http://localhost:3000",
+                "Content-Type": "multipart/form-data; boundary=----TestBoundary123",
+            },
+        )
+        assert resp_mp.status_code == 413
+        assert resp_mp.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+        assert resp_mp.headers.get("access-control-allow-origin") == "http://localhost:3000"

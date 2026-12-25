@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from google.api_core.exceptions import Conflict, NotFound, ServiceUnavailable
 from google.auth.credentials import AnonymousCredentials
+from google.auth.exceptions import DefaultCredentialsError
 
 from caliber_shared.storage import ObjectNotFoundError, ObjectStorage, StorageError
 
@@ -22,7 +23,6 @@ def test_emulator_client_uses_explicit_api_endpoint_without_env_var(
         store = ObjectStorage(
             "caliber-test-bucket",
             api_endpoint="http://127.0.0.1:4443/",
-            project="caliber-local",
         )
         store._get_client()
 
@@ -32,6 +32,21 @@ def test_emulator_client_uses_explicit_api_endpoint_without_env_var(
     assert isinstance(kwargs["credentials"], AnonymousCredentials)
     assert kwargs["client_options"] == {"api_endpoint": "http://127.0.0.1:4443"}
     assert "STORAGE_EMULATOR_HOST" not in os.environ
+
+
+def test_production_client_defaults_project_to_none_and_maps_auth_error() -> None:
+    with patch("caliber_shared.storage.storage.Client") as mock_client_cls:
+        store = ObjectStorage("prod-bucket")
+        store._get_client()
+        mock_client_cls.assert_called_once_with(project=None)
+
+    with patch(
+        "caliber_shared.storage.storage.Client",
+        side_effect=DefaultCredentialsError("missing ADC"),
+    ):
+        store = ObjectStorage("prod-bucket")
+        with pytest.raises(StorageError, match="missing ADC"):
+            store._get_client()
 
 
 async def test_unit_uses_bucket_blob_and_maps_errors_cleanly() -> None:

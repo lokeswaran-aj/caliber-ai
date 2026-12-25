@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -15,12 +15,13 @@ from caliber_api.db import DbSessionDep
 from caliber_api.models import DocumentStatus, Resume, ResumeSourceType
 from caliber_api.queue import JobQueueDep
 from caliber_api.routes.intake_helpers import (
+    DEFAULT_CONSENT_VERSION,
     StorageDep,
     delete_row_gcs_first,
-    enforce_active_job_limit,
     enqueue_or_fail_row,
     get_owned_or_404,
     read_pdf_upload,
+    resolve_consent,
     upload_pdf_and_commit_row,
 )
 from caliber_api.services import build_document_gcs_key
@@ -98,10 +99,15 @@ async def upload_resume(
     db: DbSessionDep,
     storage: StorageDep,
     job_queue: JobQueueDep,
+    consent_accepted: Annotated[bool, Form()] = True,
+    consent_version: Annotated[str, Form()] = DEFAULT_CONSENT_VERSION,
 ) -> ResumeDetailResponse:
     """Validate and store a Resume PDF, commit a queued row, and enqueue Sarvam extraction."""
+    consent_at, resolved_version = resolve_consent(
+        consent_accepted=consent_accepted,
+        consent_version=consent_version,
+    )
     pdf = await read_pdf_upload(file)
-    await enforce_active_job_limit(db, user.user_id)
 
     resume_id = uuid4()
     gcs_key = build_document_gcs_key("resumes", user.user_id, resume_id)
@@ -113,6 +119,8 @@ async def upload_resume(
         gcs_key=gcs_key,
         file_size_bytes=pdf.size_bytes,
         status=DocumentStatus.QUEUED.value,
+        consent_accepted_at=consent_at,
+        consent_version=resolved_version,
     )
     await upload_pdf_and_commit_row(
         session=db,

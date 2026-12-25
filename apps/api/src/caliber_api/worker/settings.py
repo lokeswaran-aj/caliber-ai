@@ -24,9 +24,31 @@ from caliber_shared.storage import ObjectStorage, StorageError
 logger = logging.getLogger("caliber_api.worker")
 
 
+def _configure_worker_logging() -> None:
+    """Ensure caliber_api worker INFO logs are emitted under ARQ's default log config."""
+    pkg_logger = logging.getLogger("caliber_api")
+    if pkg_logger.level == logging.NOTSET:
+        pkg_logger.setLevel(logging.INFO)
+    if not pkg_logger.handlers and not logging.getLogger().handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        pkg_logger.addHandler(handler)
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
     """Initialize DB, ObjectStorage, SarvamExtractor, and FirecrawlScraper for the worker."""
+    _configure_worker_logging()
     settings = get_settings()
+    if not settings.sarvam_api_key:
+        logger.warning(
+            "SARVAM_API_KEY is not configured; PDF/text extraction and interview planning "
+            "jobs will fail until it is set."
+        )
+    if not settings.firecrawl_api_key:
+        logger.warning(
+            "FIRECRAWL_API_KEY is not configured; job URL scraping jobs will fail until it is set."
+        )
+
     engine = create_db_engine(settings)
     storage = ObjectStorage(
         settings.gcs_bucket_name,

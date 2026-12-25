@@ -41,8 +41,16 @@ JD_TEXT_SYSTEM_PROMPT = (
 )
 
 _TERMINAL_SUCCESS_STATES = frozenset({"completed", "partially_completed"})
-_TERMINAL_FAILURE_STATES = frozenset({"failed", "cancelled"})
-_TRANSIENT_ERROR_HINTS = ("timeout", "timed out", "rate", "429", "500", "502", "503", "504", "temp")
+_TERMINAL_FAILURE_STATES = frozenset({"failed", "cancelled", "rejected"})
+_TRANSIENT_ERROR_RE = re.compile(
+    r"\b(timeout|timed out|rate[\s_-]?limit|too many requests|429|500|502|503|504|"
+    r"temporar\w*|unavailable|overloaded)\b",
+    re.IGNORECASE,
+)
+_TEMPLATE_PLACEHOLDER_RE = re.compile(
+    r"^<(?:string|integer|number|boolean|one of)(?::[^>]*)?>$",
+    re.IGNORECASE,
+)
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
 
@@ -76,6 +84,32 @@ def _is_schema_echo(raw_obj: Any, model_cls: type[BaseModel]) -> bool:
     )
 
 
+def _iter_leaf_strings(value: Any) -> list[str]:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return [stripped] if stripped else []
+    if isinstance(value, list):
+        items: list[str] = []
+        for entry in value:
+            items.extend(_iter_leaf_strings(entry))
+        return items
+    if isinstance(value, dict):
+        items = []
+        for entry in value.values():
+            items.extend(_iter_leaf_strings(entry))
+        return items
+    return []
+
+
+def _is_template_echo(raw_obj: Any) -> bool:
+    """Detect when an LLM echoes back ``<string: ...>`` placeholders from our JSON template."""
+    leaves = _iter_leaf_strings(raw_obj)
+    if not leaves:
+        return False
+    placeholder_hits = sum(1 for leaf in leaves if _TEMPLATE_PLACEHOLDER_RE.match(leaf))
+    return placeholder_hits >= 2 or (placeholder_hits == len(leaves))
+
+
 def _strip_json_fences(raw_text: str) -> str:
     cleaned = strip_unsafe_text(raw_text).strip()
     match = _JSON_FENCE_RE.match(cleaned)
@@ -101,6 +135,11 @@ def _check_usable_content(instance: BaseModel, *, not_usable_message: str) -> No
 
 def _classify_sarvam_api_error(exc: SarvamApiError, *, action: str) -> None:
     status_code = exc.status_code
+    if status_code in {401, 403}:
+        raise NonRetryableExtractionError(
+            "AI processing service is currently misconfigured. Please try again later.",
+            detail=f"Sarvam ApiError ({status_code}) auth/permission failure while {action}",
+        ) from exc
     if status_code is None or status_code == 429 or status_code >= 500:
         raise TransientExtractionError(
             f"Sarvam AI is temporarily busy while {action}. Please try again shortly.",
@@ -218,11 +257,12 @@ class SarvamExtractor:
 
             if status in _TERMINAL_FAILURE_STATES:
                 err_obj = getattr(status_resp, "error", None)
-                err_text = str(err_obj or "").lower()
-                if any(hint in err_text for hint in _TRANSIENT_ERROR_HINTS):
+                err_text = str(err_obj or "")
+                if status != "rejected" and _TRANSIENT_ERROR_RE.search(err_text):
                     raise TransientExtractionError(
                         "Sarvam Document AI encountered a temporary error. Please try again.",
                         detail=f"Doc AI job {job_id} failed transiently: {err_obj}",
+                        bump_idempotency_key=True,
                     )
                 raise NonRetryableExtractionError(
                     "We couldn't parse this PDF. Please verify it isn't encrypted or corrupted.",
@@ -276,13 +316,30 @@ class SarvamExtractor:
         ]
 
         last_error: str | None = None
+        current_max_tokens = max_tokens
         for attempt in range(2):
-            raw_content = await self._call_llm_json(
-                messages=messages,
-                max_tokens=max_tokens,
-                reasoning_effort=reasoning_effort,
-                temperature=temperature,
-            )
+            try:
+                raw_content = await self._call_llm_json(
+                    messages=messages,
+                    max_tokens=current_max_tokens,
+                    reasoning_effort=reasoning_effort,
+                    temperature=temperature,
+                )
+            except TransientExtractionError as exc:
+                if attempt == 0 and "finish_reason='length'" in exc.detail:
+                    current_max_tokens = min(current_max_tokens * 2, 8192)
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your previous JSON response ran out of tokens before completing. "
+                                "Return a concise, complete, valid JSON object with no truncation."
+                            ),
+                        }
+                    )
+                    continue
+                raise
+
             candidate_json = _strip_json_fences(raw_content)
 
             try:
@@ -292,12 +349,21 @@ class SarvamExtractor:
                         "Returned a JSON Schema definition ('properties'/'type') instead of a "
                         "populated JSON data object."
                     )
+                if _is_template_echo(parsed_obj):
+                    raise ValueError(
+                        "Echoed template placeholder strings ('<string: ...>') instead of "
+                        "real extracted values."
+                    )
                 validated = model_cls.model_validate(parsed_obj)
+                if hasattr(validated, "has_usable_content") and not validated.has_usable_content():
+                    present_keys = sorted(parsed_obj.keys()) if isinstance(parsed_obj, dict) else []
+                    raise ValueError(
+                        f"{model_cls.__name__} response is missing required populated content "
+                        f"(received keys: {present_keys}). Populate all core arrays/fields."
+                    )
             except (ValidationError, ValueError) as exc:
                 error_summary = (
-                    _format_validation_errors(exc)
-                    if isinstance(exc, ValidationError)
-                    else f"Invalid JSON syntax: {exc}"
+                    _format_validation_errors(exc) if isinstance(exc, ValidationError) else str(exc)
                 )
                 last_error = error_summary
                 if attempt == 0:
@@ -306,19 +372,24 @@ class SarvamExtractor:
                         {
                             "role": "user",
                             "content": (
-                                "Your previous JSON response failed schema validation:\n"
+                                "Your previous JSON response failed validation:\n"
                                 f"{error_summary}\n\n"
-                                "Return ONLY the corrected, valid JSON object matching the schema."
+                                "Return ONLY the corrected, complete JSON object matching the "
+                                "schema with all required arrays and fields populated."
                             ),
                         }
                     )
                     continue
+                if "missing required populated content" in error_summary:
+                    raise NonRetryableExtractionError(
+                        not_usable_message,
+                        detail=error_summary,
+                    ) from exc
                 raise NonRetryableExtractionError(
                     "We couldn't structure the AI output cleanly. Please try again.",
                     detail=last_error,
                 ) from exc
 
-            _check_usable_content(validated, not_usable_message=not_usable_message)
             return validated
 
         raise NonRetryableExtractionError(

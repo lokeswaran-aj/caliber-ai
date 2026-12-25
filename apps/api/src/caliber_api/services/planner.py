@@ -6,6 +6,7 @@ import json
 import re
 from uuid import UUID
 
+from caliber_api.services.errors import NonRetryableExtractionError
 from caliber_api.services.sarvam_extract import SarvamExtractor
 from caliber_shared.schemas import (
     ExtractedJobDescription,
@@ -14,7 +15,7 @@ from caliber_shared.schemas import (
     InterviewPlanDraft,
     InterviewTopic,
 )
-from caliber_shared.schemas.brief import TopicCategory
+from caliber_shared.schemas.brief import InterviewTopicDraft, TopicCategory
 from caliber_shared.schemas.common import strip_unsafe_text
 
 MAX_KEYTERMS = 50
@@ -41,6 +42,26 @@ def _recommended_topic_count(target_duration_min: int) -> int:
     if target_duration_min <= 25:
         return 4
     return 5
+
+
+def _build_planner_system_prompt(target_duration_min: int, topic_count: int) -> str:
+    return (
+        f"{PLANNER_SYSTEM_PROMPT} "
+        f"Target interview duration is {target_duration_min} minutes. "
+        f"You MUST include a non-empty 'topics' array containing exactly {topic_count} "
+        "focused topic objects balancing 'resume_deep_dive' and 'jd_technical' questions so "
+        f"their target_minutes sum to {target_duration_min} minutes."
+    )
+
+
+def _minimize_resume_for_llm(resume: ExtractedResume) -> dict[str, object]:
+    """Strip personal contact/location/link PII before sending resume context to the LLM."""
+    dumped = resume.model_dump(mode="json")
+    basics = dumped.get("basics")
+    if isinstance(basics, dict):
+        for field in ("email", "phone", "location", "links"):
+            basics.pop(field, None)
+    return dumped
 
 
 def _slugify_topic_id(raw_id: str | None, fallback_title: str, index: int) -> str:
@@ -145,6 +166,40 @@ def _fit_topic_minutes(raw_minutes: list[int], target_duration_min: int) -> list
     return scaled
 
 
+def _build_fallback_topics(
+    needed: int,
+    *,
+    job_description: ExtractedJobDescription,
+    role_title: str,
+) -> list[InterviewTopicDraft]:
+    """Build grounded supplemental JD topics when the LLM returns too few to cover duration."""
+    seeds = list(job_description.interview_focus_areas) or list(job_description.required_skills)
+    if not seeds:
+        seeds = [f"{role_title} architecture and engineering trade-offs"]
+
+    topics: list[InterviewTopicDraft] = []
+    for idx in range(needed):
+        focus = seeds[idx % len(seeds)]
+        topics.append(
+            InterviewTopicDraft(
+                category="jd_technical",
+                title=focus[:80],
+                opening_question=(
+                    f"How would you approach {focus} in a production {role_title} system?"
+                ),
+                key_concepts_to_probe=[
+                    f"Core design and reliability trade-offs for {focus}",
+                    "Failure modes, monitoring, and performance bottlenecks",
+                ],
+                nudge_hints=[
+                    "Walk through a concrete bottleneck and how you would measure it.",
+                    "What trade-offs would you make if traffic doubled?",
+                ],
+            )
+        )
+    return topics
+
+
 def normalize_plan_draft_to_brief(
     draft: InterviewPlanDraft,
     *,
@@ -156,34 +211,79 @@ def normalize_plan_draft_to_brief(
     """Deterministically normalize a lenient LLM draft into a strict ``InterviewBrief``."""
     candidate_name = resume.basics.full_name or "Candidate"
     role_title = draft.role_title or job_description.role_title or "Software Engineer"
+    company_context = (
+        draft.company_context
+        or job_description.company_summary
+        or f"{job_description.company_name or 'Hiring team'} hiring for {role_title}."
+    )
+    candidate_summary = (
+        draft.candidate_summary
+        or resume.basics.summary
+        or resume.basics.headline
+        or f"{candidate_name} interviewing for {role_title}."
+    )
     keyterms = _sanitize_keyterms(
         draft.keyterms,
         job_description=job_description,
         resume=resume,
     )
 
-    fitted_minutes = _fit_topic_minutes(
-        [topic.target_minutes for topic in draft.topics],
-        target_duration_min,
-    )
+    usable_drafts = [topic for topic in draft.topics if topic.title and topic.opening_question]
+    if not usable_drafts:
+        raise NonRetryableExtractionError(
+            "We couldn't generate an interview plan from these documents.",
+            detail="InterviewPlanDraft contained zero usable topics with title & opening_question.",
+        )
+
+    # Cap excessive topics so every topic gets meaningful time and sum fits target_duration_min.
+    max_topics = min(max(_recommended_topic_count(target_duration_min) + 2, 1), target_duration_min)
+    selected_drafts = usable_drafts[:max_topics]
+
+    # Ensure enough topics exist to reach target_duration_min without exceeding MAX_TOPIC_MINUTES.
+    min_topics_for_budget = (target_duration_min + MAX_TOPIC_MINUTES - 1) // MAX_TOPIC_MINUTES
+    if len(selected_drafts) < min_topics_for_budget:
+        selected_drafts.extend(
+            _build_fallback_topics(
+                min_topics_for_budget - len(selected_drafts),
+                job_description=job_description,
+                role_title=role_title,
+            )
+        )
+
+    default_minutes = max(MIN_TOPIC_MINUTES, target_duration_min // len(selected_drafts))
+    raw_minutes = [
+        topic.target_minutes if topic.target_minutes is not None else default_minutes
+        for topic in selected_drafts
+    ]
+    fitted_minutes = _fit_topic_minutes(raw_minutes, target_duration_min)
 
     seen_ids: set[str] = set()
     normalized_topics: list[InterviewTopic] = []
-    for idx, (topic_draft, minutes) in enumerate(zip(draft.topics, fitted_minutes, strict=True)):
-        base_slug = _slugify_topic_id(topic_draft.id, topic_draft.title, idx)
+    for idx, (topic_draft, minutes) in enumerate(zip(selected_drafts, fitted_minutes, strict=True)):
+        title = topic_draft.title or f"Technical Topic {idx + 1}"
+        opening_question = topic_draft.opening_question or (
+            f"Walk me through your experience with {title}."
+        )
+        base_slug = _slugify_topic_id(topic_draft.id, title, idx)
         unique_id = _dedupe_topic_id(base_slug, seen_ids)
-        # Module 3 has no past_mistakes memory probes yet; coerce accidental memory_probe safely.
+        # Module 3 has no past_mistakes memory probes yet; coerce unknown categories safely.
         category: TopicCategory = (
             "resume_deep_dive" if topic_draft.category == "resume_deep_dive" else "jd_technical"
         )
+        concepts = topic_draft.key_concepts_to_probe or [
+            f"Core architecture and design trade-offs in {title}"
+        ]
+        nudges = topic_draft.nudge_hints or [
+            f"Walk through a concrete failure mode or bottleneck in {title}."
+        ]
         normalized_topics.append(
             InterviewTopic(
                 id=unique_id,
                 category=category,
-                title=topic_draft.title,
-                opening_question=topic_draft.opening_question,
-                key_concepts_to_probe=topic_draft.key_concepts_to_probe,
-                nudge_hints=topic_draft.nudge_hints,
+                title=title,
+                opening_question=opening_question,
+                key_concepts_to_probe=concepts,
+                nudge_hints=nudges,
                 target_minutes=minutes,
             )
         )
@@ -192,8 +292,8 @@ def normalize_plan_draft_to_brief(
         brief_id=str(interview_id),
         candidate_name=candidate_name,
         role_title=role_title,
-        company_context=draft.company_context,
-        candidate_summary=draft.candidate_summary,
+        company_context=company_context,
+        candidate_summary=candidate_summary,
         target_duration_min=target_duration_min,
         keyterms=keyterms,
         topics=normalized_topics,
@@ -212,11 +312,8 @@ async def generate_interview_brief(
     """Generate and deterministically normalize an ``InterviewBrief`` using ``sarvam-105b``."""
     topic_count = _recommended_topic_count(target_duration_min)
     payload_text = (
-        f"Target interview duration: {target_duration_min} minutes.\n"
-        f"Generate exactly {topic_count} focused topics balancing resume_deep_dive and "
-        "jd_technical questions.\n\n"
         "<candidate_resume>\n"
-        f"{json.dumps(resume.model_dump(mode='json'), ensure_ascii=False)}\n"
+        f"{json.dumps(_minimize_resume_for_llm(resume), ensure_ascii=False)}\n"
         "</candidate_resume>\n\n"
         "<job_description>\n"
         f"{json.dumps(job_description.model_dump(mode='json'), ensure_ascii=False)}\n"
@@ -226,7 +323,7 @@ async def generate_interview_brief(
     draft = await extractor.extract_text_to_model(
         text=payload_text,
         model_cls=InterviewPlanDraft,
-        system_prompt=PLANNER_SYSTEM_PROMPT,
+        system_prompt=_build_planner_system_prompt(target_duration_min, topic_count),
         input_tag="interview_context",
         max_tokens=4096,
         reasoning_effort="low",

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from uuid import uuid4
+
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 
 from caliber_api.auth import CurrentUserDep
 from caliber_api.db import DbSessionDep
@@ -15,7 +19,9 @@ from caliber_api.models import (
     JobDescriptionSourceType,
     Resume,
     ResumeSourceType,
+    utcnow,
 )
+from caliber_api.routes.intake_helpers import commit_for_user, handle_user_integrity_error
 from caliber_api.routes.job_descriptions import JobDescriptionDetailResponse, serialize_jd_detail
 from caliber_api.routes.resumes import ResumeDetailResponse, serialize_resume_detail
 from caliber_api.services import get_demo_preset, list_demo_presets
@@ -79,59 +85,82 @@ async def apply_demo_preset(
             message=f"Demo preset '{preset_id}' not found.",
         )
 
-    existing_resume = await db.scalar(
-        select(Resume)
-        .where(
-            Resume.user_id == user.user_id,
-            Resume.source_type == ResumeSourceType.DEMO.value,
-            Resume.demo_preset_id == preset.preset_id,
-            Resume.status == DocumentStatus.READY.value,
-        )
-        .order_by(Resume.created_at.desc())
-        .limit(1)
-    )
-    existing_jd = await db.scalar(
-        select(JobDescription)
-        .where(
-            JobDescription.user_id == user.user_id,
-            JobDescription.source_type == JobDescriptionSourceType.DEMO.value,
-            JobDescription.demo_preset_id == preset.preset_id,
-            JobDescription.status == DocumentStatus.READY.value,
-        )
-        .order_by(JobDescription.created_at.desc())
-        .limit(1)
-    )
-
-    created = False
-    resume_row = existing_resume
-    if resume_row is None:
-        resume_row = Resume(
+    now = utcnow()
+    resume_stmt = (
+        pg_insert(Resume)
+        .values(
+            id=uuid4(),
             user_id=user.user_id,
             source_type=ResumeSourceType.DEMO.value,
             demo_preset_id=preset.preset_id,
             status=DocumentStatus.READY.value,
             extracted_json=preset.resume.model_dump(mode="json"),
+            created_at=now,
+            updated_at=now,
         )
-        db.add(resume_row)
-        created = True
-
-    jd_row = existing_jd
-    if jd_row is None:
-        jd_row = JobDescription(
+        .on_conflict_do_nothing(
+            index_elements=["user_id", "demo_preset_id"],
+            index_where=text("demo_preset_id IS NOT NULL"),
+        )
+        .returning(Resume.id)
+    )
+    jd_stmt = (
+        pg_insert(JobDescription)
+        .values(
+            id=uuid4(),
             user_id=user.user_id,
             source_type=JobDescriptionSourceType.DEMO.value,
             demo_preset_id=preset.preset_id,
             status=DocumentStatus.READY.value,
             extracted_json=preset.job_description.model_dump(mode="json"),
+            created_at=now,
+            updated_at=now,
         )
-        db.add(jd_row)
-        created = True
+        .on_conflict_do_nothing(
+            index_elements=["user_id", "demo_preset_id"],
+            index_where=text("demo_preset_id IS NOT NULL"),
+        )
+        .returning(JobDescription.id)
+    )
 
-    if created:
-        await db.commit()
-        response.status_code = status.HTTP_201_CREATED
-    else:
-        response.status_code = status.HTTP_200_OK
+    try:
+        inserted_resume_id = (await db.execute(resume_stmt)).scalar_one_or_none()
+        inserted_jd_id = (await db.execute(jd_stmt)).scalar_one_or_none()
+        await commit_for_user(db)
+    except IntegrityError as exc:
+        await handle_user_integrity_error(db, exc)
+    except APIError:
+        raise
+    except Exception:
+        await db.rollback()
+        raise
+
+    resume_row = await db.scalar(
+        select(Resume)
+        .where(
+            Resume.user_id == user.user_id,
+            Resume.demo_preset_id == preset.preset_id,
+        )
+        .limit(1)
+    )
+    jd_row = await db.scalar(
+        select(JobDescription)
+        .where(
+            JobDescription.user_id == user.user_id,
+            JobDescription.demo_preset_id == preset.preset_id,
+        )
+        .limit(1)
+    )
+
+    if resume_row is None or jd_row is None:
+        raise APIError(
+            status_code=500,
+            code="INTERNAL_SERVER_ERROR",
+            message="Failed to load demo preset records.",
+        )
+
+    created = inserted_resume_id is not None or inserted_jd_id is not None
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
 
     return ApplyDemoPresetResponse(
         preset_id=preset.preset_id,

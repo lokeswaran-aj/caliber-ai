@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -13,6 +14,7 @@ from arq import Retry
 from conftest import seed_test_user
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from caliber_api.models import (
@@ -500,3 +502,142 @@ async def test_reap_stale_jobs_fails_only_old_in_progress_rows(
         assert got_ready_r is not None and got_ready_r.status == DocumentStatus.READY.value
         assert got_stale_jd is not None and got_stale_jd.status == DocumentStatus.FAILED.value
         assert got_stale_iv is not None and got_stale_iv.status == InterviewStatus.FAILED.value
+
+
+async def test_doc_ai_idempotency_key_bumps_only_after_failed_doc_ai_job(
+    pg_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    preset = get_demo_preset("fullstack_ai")
+    assert preset is not None
+
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "worker-idem")
+        r_net = Resume(
+            user_id=user_id,
+            source_type=ResumeSourceType.PDF.value,
+            original_filename="net.pdf",
+            gcs_key=f"resumes/{user_id}/net.pdf",
+            status=DocumentStatus.QUEUED.value,
+        )
+        r_job = Resume(
+            user_id=user_id,
+            source_type=ResumeSourceType.PDF.value,
+            original_filename="job.pdf",
+            gcs_key=f"resumes/{user_id}/job.pdf",
+            status=DocumentStatus.QUEUED.value,
+        )
+        session.add_all([r_net, r_job])
+        await session.commit()
+        net_id, job_id = r_net.id, r_job.id
+
+    # 1. Network error (bump_idempotency_key=False) keeps the exact same idempotency_key.
+    ctx_net = _make_worker_ctx(pg_session_factory, job_try=1, max_tries=2)
+    ctx_net["sarvam_extractor"].extract_pdf_to_model.side_effect = TransientExtractionError(  # type: ignore[attr-defined]
+        "Temporary network error",
+        bump_idempotency_key=False,
+    )
+    with pytest.raises(Retry):
+        await extract_resume_job(ctx_net, str(net_id))
+    key_net_1 = ctx_net["sarvam_extractor"].extract_pdf_to_model.call_args.kwargs["idempotency_key"]  # type: ignore[attr-defined]
+
+    ctx_net["job_try"] = 2
+    ctx_net["sarvam_extractor"].extract_pdf_to_model.side_effect = None  # type: ignore[attr-defined]
+    ctx_net["sarvam_extractor"].extract_pdf_to_model.return_value = preset.resume  # type: ignore[attr-defined]
+    await extract_resume_job(ctx_net, str(net_id))
+    key_net_2 = ctx_net["sarvam_extractor"].extract_pdf_to_model.call_args.kwargs["idempotency_key"]  # type: ignore[attr-defined]
+    assert key_net_1 == key_net_2 == f"resume-{net_id}"
+
+    # 2. Failed Doc AI job (bump_idempotency_key=True) rotates idempotency_key on retry.
+    ctx_job = _make_worker_ctx(pg_session_factory, job_try=1, max_tries=2)
+    ctx_job["sarvam_extractor"].extract_pdf_to_model.side_effect = TransientExtractionError(  # type: ignore[attr-defined]
+        "Doc AI job failed transiently",
+        bump_idempotency_key=True,
+    )
+    with pytest.raises(Retry):
+        await extract_resume_job(ctx_job, str(job_id))
+    key_job_1 = ctx_job["sarvam_extractor"].extract_pdf_to_model.call_args.kwargs["idempotency_key"]  # type: ignore[attr-defined]
+
+    ctx_job["job_try"] = 2
+    ctx_job["sarvam_extractor"].extract_pdf_to_model.side_effect = None  # type: ignore[attr-defined]
+    ctx_job["sarvam_extractor"].extract_pdf_to_model.return_value = preset.resume  # type: ignore[attr-defined]
+    await extract_resume_job(ctx_job, str(job_id))
+    key_job_2 = ctx_job["sarvam_extractor"].extract_pdf_to_model.call_args.kwargs["idempotency_key"]  # type: ignore[attr-defined]
+    assert key_job_1 == f"resume-{job_id}"
+    assert key_job_2 == f"resume-{job_id}-try-2"
+
+
+async def test_permanent_failure_logs_detail_and_row_id(
+    pg_session_factory: async_sessionmaker[AsyncSession],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "worker-log")
+        resume = Resume(
+            user_id=user_id,
+            source_type=ResumeSourceType.PDF.value,
+            original_filename="bad.pdf",
+            gcs_key=f"resumes/{user_id}/bad.pdf",
+            status=DocumentStatus.QUEUED.value,
+        )
+        session.add(resume)
+        await session.commit()
+        resume_id = resume.id
+
+    ctx = _make_worker_ctx(pg_session_factory)
+    ctx["sarvam_extractor"].extract_pdf_to_model.side_effect = NonRetryableExtractionError(  # type: ignore[attr-defined]
+        "Service configuration error.",
+        detail="Sarvam HTTP 403 invalid API key",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="caliber_api.worker.common"):
+        await extract_resume_job(ctx, str(resume_id))
+
+    assert any(
+        str(resume_id) in record.getMessage() and "Sarvam HTTP 403" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+async def test_transient_db_error_on_final_write_triggers_retry(
+    pg_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    preset = get_demo_preset("fullstack_ai")
+    assert preset is not None
+
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "worker-db-retry")
+        resume = Resume(
+            user_id=user_id,
+            source_type=ResumeSourceType.PDF.value,
+            original_filename="r.pdf",
+            gcs_key=f"resumes/{user_id}/r.pdf",
+            status=DocumentStatus.QUEUED.value,
+        )
+        session.add(resume)
+        await session.commit()
+        resume_id = resume.id
+
+    session_calls = 0
+
+    class _FlakyFinalWriteFactory:
+        def __call__(self):
+            nonlocal session_calls
+            session_calls += 1
+            if session_calls == 2:
+                # 2nd session is the final ready-write in _persist.
+                class _FailingSessionCtx:
+                    async def __aenter__(self):
+                        raise OperationalError("UPDATE resumes", {}, Exception("connection reset"))
+
+                    async def __aexit__(self, *_args):
+                        return False
+
+                return _FailingSessionCtx()
+            return pg_session_factory()
+
+    ctx = _make_worker_ctx(pg_session_factory, job_try=1, max_tries=2)
+    ctx["session_factory"] = _FlakyFinalWriteFactory()
+    ctx["sarvam_extractor"].extract_pdf_to_model.return_value = preset.resume  # type: ignore[attr-defined]
+
+    with pytest.raises(Retry):
+        await extract_resume_job(ctx, str(resume_id))

@@ -16,6 +16,7 @@ from caliber_api.errors import APIError
 from caliber_api.models import DocumentStatus, Interview, InterviewStatus, JobDescription, Resume
 from caliber_api.queue import JobQueueDep
 from caliber_api.routes.intake_helpers import (
+    commit_for_user,
     enforce_active_job_limit,
     enqueue_or_fail_row,
     get_owned_or_404,
@@ -125,7 +126,7 @@ async def create_interview(
             ),
         )
 
-    await enforce_active_job_limit(db, user.user_id)
+    await enforce_active_job_limit(db, user.user_id, lock=True)
 
     role_title, company_name = _extract_role_and_company(jd.extracted_json)
     interview_id = uuid4()
@@ -140,7 +141,7 @@ async def create_interview(
         status=InterviewStatus.QUEUED.value,
     )
     db.add(row)
-    await db.commit()
+    await commit_for_user(db)
 
     await enqueue_or_fail_row(
         session=db,

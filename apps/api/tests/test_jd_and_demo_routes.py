@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
@@ -220,7 +221,7 @@ async def test_demo_presets_list_and_idempotent_apply(
     assert first_body["resume"]["candidate_name"] == "Aarav Sharma"
     assert first_body["job_description"]["status"] == "ready"
     assert first_body["job_description"]["role_title"] == "Full-Stack + AI Engineer"
-    assert first_body["job_description"]["company_name"] == "Sarvam AI"
+    assert first_body["job_description"]["company_name"] == "VayuGrid AI"
 
     # Second apply for same user + preset -> 200 OK reusing exact same IDs (idempotent)
     second = await api_client.post("/api/demo/presets/fullstack_ai")
@@ -235,4 +236,59 @@ async def test_demo_presets_list_and_idempotent_apply(
     assert len(resumes_list.json()["items"]) == 1
     assert len(jds_list.json()["items"]) == 1
     assert jds_list.json()["items"][0]["role_title"] == "Full-Stack + AI Engineer"
-    assert jds_list.json()["items"][0]["company_name"] == "Sarvam AI"
+    assert jds_list.json()["items"][0]["company_name"] == "VayuGrid AI"
+
+
+async def test_demo_preset_concurrency_jd_consent_malformed_url_and_deleted_user(
+    api_client: httpx.AsyncClient,
+    pg_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "demo-concurrent")
+        await session.commit()
+
+    _install_overrides(pg_session_factory, user_id=user_id)
+
+    # 1. 4 parallel demo preset applies create exactly 1 Resume and 1 JD (partial unique index).
+    results = await asyncio.gather(
+        *[api_client.post("/api/demo/presets/fullstack_ai") for _ in range(4)]
+    )
+    assert all(r.status_code in (200, 201) for r in results)
+    resume_ids = {r.json()["resume"]["id"] for r in results}
+    jd_ids = {r.json()["job_description"]["id"] for r in results}
+    assert len(resume_ids) == 1
+    assert len(jd_ids) == 1
+
+    # 2. Malformed IPv6 URL returns 422 INVALID_URL (not 500).
+    bad_url_resp = await api_client.post(
+        "/api/job-descriptions",
+        json={"source_type": "url", "source_url": "https://[foo"},
+    )
+    assert bad_url_resp.status_code == 422
+    assert bad_url_resp.json()["error"]["code"] == "INVALID_URL"
+
+    # 3. Consent rejected on JD text and PDF upload returns 422 CONSENT_REQUIRED.
+    no_consent_text = await api_client.post(
+        "/api/job-descriptions",
+        json={
+            "source_type": "text",
+            "raw_text": SAMPLE_JD_TEXT,
+            "consent_accepted": False,
+        },
+    )
+    assert no_consent_text.status_code == 422
+    assert no_consent_text.json()["error"]["code"] == "CONSENT_REQUIRED"
+
+    no_consent_pdf = await api_client.post(
+        "/api/job-descriptions/upload",
+        files={"file": ("jd.pdf", SAMPLE_PDF_BYTES, "application/pdf")},
+        data={"consent_accepted": "false"},
+    )
+    assert no_consent_pdf.status_code == 422
+    assert no_consent_pdf.json()["error"]["code"] == "CONSENT_REQUIRED"
+
+    # 4. Deleted/unknown user JWT returns 401 UNAUTHORIZED (not 500).
+    _install_overrides(pg_session_factory, user_id="ghost-demo-user")
+    ghost_demo = await api_client.post("/api/demo/presets/fullstack_ai")
+    assert ghost_demo.status_code == 401
+    assert ghost_demo.json()["error"]["code"] == "UNAUTHORIZED"

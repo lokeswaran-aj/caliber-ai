@@ -33,7 +33,7 @@ _PRESETS: dict[str, DemoPresetDefinition] = {
         preset_id="fullstack_ai",
         label="Full-Stack + AI Engineer",
         role_title="Full-Stack + AI Engineer",
-        company_name="Sarvam AI",
+        company_name="VayuGrid AI",
         description=(
             "3-year full-stack & voice AI engineer (Next.js, TypeScript, FastAPI, LiveKit) "
             "matched to a 0-to-1 AI agent product role."
@@ -136,7 +136,7 @@ _PRESETS: dict[str, DemoPresetDefinition] = {
         ),
         job_description=ExtractedJobDescription(
             role_title="Full-Stack + AI Engineer",
-            company_name="Sarvam AI",
+            company_name="VayuGrid AI",
             company_summary=(
                 "GenAI startup building 0-to-1 sovereign AI models, voice agents, and "
                 "developer platforms designed to scale to millions of users."

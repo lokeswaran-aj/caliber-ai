@@ -18,3 +18,13 @@ class NonRetryableExtractionError(ExtractionError):
 
 class TransientExtractionError(ExtractionError):
     """Temporary upstream failure (timeout, 429, 5xx, network) eligible for ARQ retry."""
+
+    def __init__(
+        self,
+        user_message: str,
+        *,
+        detail: str | None = None,
+        bump_idempotency_key: bool = False,
+    ) -> None:
+        super().__init__(user_message, detail=detail)
+        self.bump_idempotency_key = bump_idempotency_key

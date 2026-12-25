@@ -113,19 +113,25 @@ class MaxBodySizeMiddleware:
                 break
 
         received_bytes = 0
+        exceeded = False
         response_started = False
 
         async def _limited_receive() -> Message:
-            nonlocal received_bytes
+            nonlocal received_bytes, exceeded
             message = await receive()
             if message["type"] == "http.request":
                 received_bytes += len(message.get("body", b""))
                 if received_bytes > self.max_body_bytes:
+                    exceeded = True
                     raise _BodyTooLargeError()
             return message
 
         async def _send_wrapper(message: Message) -> None:
             nonlocal response_started
+            if exceeded:
+                # Suppress any downstream 400/500 emitted after a parser
+                # swallowed _BodyTooLargeError.
+                return
             if message["type"] == "http.response.start":
                 response_started = True
             await send(message)
@@ -133,8 +139,14 @@ class MaxBodySizeMiddleware:
         try:
             await self.app(scope, _limited_receive, _send_wrapper)
         except _BodyTooLargeError:
-            if response_started:
+            exceeded = True
+        except Exception:
+            if not exceeded:
                 raise
+
+        if exceeded:
+            if response_started:
+                return
             response = self._build_413_response()
             await response(scope, receive, send)
 

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -16,12 +16,15 @@ from caliber_api.errors import APIError
 from caliber_api.models import DocumentStatus, JobDescription, JobDescriptionSourceType
 from caliber_api.queue import JobQueueDep
 from caliber_api.routes.intake_helpers import (
+    DEFAULT_CONSENT_VERSION,
     StorageDep,
+    commit_for_user,
     delete_row_gcs_first,
     enforce_active_job_limit,
     enqueue_or_fail_row,
     get_owned_or_404,
     read_pdf_upload,
+    resolve_consent,
     upload_pdf_and_commit_row,
 )
 from caliber_api.services import build_document_gcs_key, validate_jd_url
@@ -39,6 +42,8 @@ class CreateJobDescriptionRequest(BaseModel):
     source_type: Literal["url", "text"]
     source_url: str | None = None
     raw_text: str | None = None
+    consent_accepted: bool = True
+    consent_version: str | None = None
 
 
 class JobDescriptionSummaryResponse(BaseModel):
@@ -136,7 +141,12 @@ async def create_job_description(
             )
         raw_text = cleaned_text
 
-    await enforce_active_job_limit(db, user.user_id)
+    consent_at, resolved_version = resolve_consent(
+        consent_accepted=payload.consent_accepted,
+        consent_version=payload.consent_version,
+    )
+
+    await enforce_active_job_limit(db, user.user_id, lock=True)
 
     jd_id = uuid4()
     row = JobDescription(
@@ -146,9 +156,11 @@ async def create_job_description(
         source_url=source_url,
         raw_text=raw_text,
         status=DocumentStatus.QUEUED.value,
+        consent_accepted_at=consent_at,
+        consent_version=resolved_version,
     )
     db.add(row)
-    await db.commit()
+    await commit_for_user(db)
 
     await enqueue_or_fail_row(
         session=db,
@@ -170,10 +182,15 @@ async def upload_job_description_pdf(
     db: DbSessionDep,
     storage: StorageDep,
     job_queue: JobQueueDep,
+    consent_accepted: Annotated[bool, Form()] = True,
+    consent_version: Annotated[str, Form()] = DEFAULT_CONSENT_VERSION,
 ) -> JobDescriptionDetailResponse:
     """Validate and store a JD PDF permanently in GCS, commit queued row, and enqueue extraction."""
+    consent_at, resolved_version = resolve_consent(
+        consent_accepted=consent_accepted,
+        consent_version=consent_version,
+    )
     pdf = await read_pdf_upload(file)
-    await enforce_active_job_limit(db, user.user_id)
 
     jd_id = uuid4()
     gcs_key = build_document_gcs_key("job-descriptions", user.user_id, jd_id)
@@ -185,6 +202,8 @@ async def upload_job_description_pdf(
         gcs_key=gcs_key,
         file_size_bytes=pdf.size_bytes,
         status=DocumentStatus.QUEUED.value,
+        consent_accepted_at=consent_at,
+        consent_version=resolved_version,
     )
     await upload_pdf_and_commit_row(
         session=db,

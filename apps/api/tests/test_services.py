@@ -168,6 +168,7 @@ def test_validate_jd_url_rejects_linkedin_variants_with_exact_api_error(
         "http://169.254.169.254/latest/meta-data/",
         "http://[::1]/secret",
         "http://metadata.google.internal/computeMetadata/v1/",
+        "https://[foo",
         "https://example.com/" + "a" * 2050,
     ],
 )
@@ -306,6 +307,64 @@ async def test_sarvam_extract_pdf_handles_unusable_and_error_classification() ->
             idempotency_key="r-400",
         )
 
+    # 401/403 maps to configuration error (never blaming the user's PDF).
+    client.doc_ai.extract.side_effect = SarvamApiError(status_code=403, body="invalid api key")
+    with pytest.raises(NonRetryableExtractionError) as auth_exc:
+        await extractor.extract_pdf_to_model(
+            pdf_bytes=b"%PDF-1.4",
+            filename="r.pdf",
+            model_cls=ExtractedResume,
+            instructions=RESUME_DOC_AI_INSTRUCTIONS,
+            idempotency_key="r-403",
+        )
+    assert "misconfigured" in auth_exc.value.user_message.lower()
+    assert "403" in auth_exc.value.detail
+
+    # 'rejected' Doc AI status terminates immediately without polling again.
+    client.doc_ai.extract.side_effect = None
+    client.doc_ai.extract.return_value = SimpleNamespace(job_id="job-rej", status="queued")
+    client.doc_ai.get_status.reset_mock()
+    client.doc_ai.get_status.return_value = SimpleNamespace(
+        status="rejected", error="Password-protected PDF"
+    )
+    with pytest.raises(NonRetryableExtractionError) as rej_exc:
+        await extractor.extract_pdf_to_model(
+            pdf_bytes=b"%PDF-1.4",
+            filename="locked.pdf",
+            model_cls=ExtractedResume,
+            instructions=RESUME_DOC_AI_INSTRUCTIONS,
+            idempotency_key="r-rej",
+        )
+    assert client.doc_ai.get_status.call_count == 1
+    assert "rejected" in rej_exc.value.detail
+
+    # Words like 'generate' or 'template' must NOT false-match transient retry hints.
+    client.doc_ai.get_status.return_value = SimpleNamespace(
+        status="failed", error="Could not generate output from this template"
+    )
+    with pytest.raises(NonRetryableExtractionError):
+        await extractor.extract_pdf_to_model(
+            pdf_bytes=b"%PDF-1.4",
+            filename="r.pdf",
+            model_cls=ExtractedResume,
+            instructions=RESUME_DOC_AI_INSTRUCTIONS,
+            idempotency_key="r-word-boundary",
+        )
+
+    # True transient Doc AI job failure sets bump_idempotency_key=True.
+    client.doc_ai.get_status.return_value = SimpleNamespace(
+        status="failed", error="Upstream rate limit exceeded"
+    )
+    with pytest.raises(TransientExtractionError) as transient_job_exc:
+        await extractor.extract_pdf_to_model(
+            pdf_bytes=b"%PDF-1.4",
+            filename="r.pdf",
+            model_cls=ExtractedResume,
+            instructions=RESUME_DOC_AI_INSTRUCTIONS,
+            idempotency_key="r-transient-job",
+        )
+    assert transient_job_exc.value.bump_idempotency_key is True
+
 
 async def test_sarvam_extract_text_repair_retry_and_truncation_guard() -> None:
     client = _make_mock_sarvam_client()
@@ -345,7 +404,8 @@ async def test_sarvam_extract_text_repair_retry_and_truncation_guard() -> None:
     assert first_call_kwargs["response_format"] == {"type": "json_object"}
     assert "<job_description>" in first_call_kwargs["messages"][1]["content"]
 
-    # Truncated finish_reason="length" raises TransientExtractionError.
+    # Truncated finish_reason="length" retries once with higher max_tokens before failing.
+    client.chat.completions_v2.reset_mock()
     client.chat.completions_v2.side_effect = None
     client.chat.completions_v2.return_value = SimpleNamespace(
         choices=[
@@ -362,6 +422,92 @@ async def test_sarvam_extract_text_repair_retry_and_truncation_guard() -> None:
             system_prompt=JD_TEXT_SYSTEM_PROMPT,
         )
     assert "truncated" in trunc_exc.value.user_message.lower()
+    assert client.chat.completions_v2.call_count == 2
+    assert client.chat.completions_v2.call_args_list[0].kwargs["max_tokens"] == 4096
+    assert client.chat.completions_v2.call_args_list[1].kwargs["max_tokens"] == 8192
+
+    # Template echo ('<string: ...>') triggers automatic repair retry.
+    template_echo = json.dumps(
+        {
+            "role_title": "<string: Primary job title>",
+            "company_name": "<string: Hiring company>",
+            "required_skills": ["<string>"],
+        }
+    )
+    client.chat.completions_v2.reset_mock()
+    client.chat.completions_v2.side_effect = [
+        SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content=template_echo),
+                )
+            ]
+        ),
+        SimpleNamespace(choices=[good_choice]),
+    ]
+    repaired_template = await extractor.extract_text_to_model(
+        text="We are hiring a Full-Stack Engineer skilled in TypeScript and PostgreSQL.",
+        model_cls=ExtractedJobDescription,
+        system_prompt=JD_TEXT_SYSTEM_PROMPT,
+    )
+    assert repaired_template.role_title == "Full-Stack Engineer"
+    assert client.chat.completions_v2.call_count == 2
+
+    # Unusable output (e.g. omitted 'topics' on InterviewPlanDraft) triggers repair retry.
+    missing_topics = json.dumps(
+        {
+            "role_title": "Full-Stack Engineer",
+            "company_context": "Builds AI tools.",
+            "candidate_summary": "3 years experience.",
+            "keyterms": ["FastAPI"],
+        }
+    )
+    with_topics = json.dumps(
+        {
+            "role_title": "Full-Stack Engineer",
+            "company_context": "Builds AI tools.",
+            "candidate_summary": "3 years experience.",
+            "keyterms": ["FastAPI"],
+            "topics": [
+                {
+                    "id": "fastapi-async",
+                    "category": "jd_technical",
+                    "title": "Async FastAPI Services",
+                    "opening_question": "How do you avoid blocking the event loop?",
+                    "key_concepts_to_probe": ["async IO"],
+                    "nudge_hints": ["What happens with sync DB drivers?"],
+                    "target_minutes": 5,
+                }
+            ],
+        }
+    )
+    client.chat.completions_v2.reset_mock()
+    client.chat.completions_v2.side_effect = [
+        SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content=missing_topics),
+                )
+            ]
+        ),
+        SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    finish_reason="stop",
+                    message=SimpleNamespace(content=with_topics),
+                )
+            ]
+        ),
+    ]
+    repaired_plan = await extractor.extract_text_to_model(
+        text="Resume + JD context",
+        model_cls=InterviewPlanDraft,
+        system_prompt="Generate a plan",
+    )
+    assert len(repaired_plan.topics) == 1
+    assert client.chat.completions_v2.call_count == 2
 
     # Schema echo ('properties' + 'type': 'object') triggers automatic repair retry.
     schema_echo = json.dumps({"type": "object", "properties": {"role_title": {"type": "string"}}})
@@ -592,11 +738,24 @@ async def test_generate_interview_brief_end_to_end_with_mocked_extractor() -> No
         )
     )
 
+    resume_with_pii = preset.resume.model_copy(
+        update={
+            "basics": preset.resume.basics.model_copy(
+                update={
+                    "email": "aarav.private@example.com",
+                    "phone": "+91-9876543210",
+                    "location": "Mysuru",
+                    "links": ["https://github.com/aarav-private"],
+                }
+            )
+        }
+    )
+
     interview_id = uuid4()
     brief = await generate_interview_brief(
         extractor=mock_extractor,
         interview_id=interview_id,
-        resume=preset.resume,
+        resume=resume_with_pii,
         job_description=preset.job_description,
         target_duration_min=15,
     )
@@ -604,6 +763,119 @@ async def test_generate_interview_brief_end_to_end_with_mocked_extractor() -> No
     assert brief.candidate_name == "Aarav Sharma"
     assert sum(t.target_minutes for t in brief.topics) == 15
     assert "LiveKit" in brief.keyterms
+
+    # Verify PII minimization & system prompt placement.
+    call_kwargs = mock_extractor.extract_text_to_model.call_args.kwargs
+    sent_text = call_kwargs["text"]
+    sent_system = call_kwargs["system_prompt"]
+    assert "15 minutes" in sent_system
+    assert "aarav.private@example.com" not in sent_text
+    assert "+91-9876543210" not in sent_text
+    assert "Mysuru" not in sent_text
+    assert "aarav-private" not in sent_text
+
+
+def test_lenient_plan_draft_handles_model_quirks_and_extreme_durations() -> None:
+    resume = ExtractedResume(
+        basics=ResumeBasics(full_name="Meera Iyer"),
+        experience=[ResumeExperience(company="Acme", role="SWE", highlights=["Built APIs"])],
+    )
+    jd = ExtractedJobDescription(
+        role_title="Staff Engineer",
+        required_skills=["Python", "PostgreSQL", "Distributed Systems"],
+    )
+
+    # 1. Missing nudge_hints, unknown category, null/float/out-of-range minutes, empty hints.
+    messy_draft = InterviewPlanDraft.model_validate(
+        {
+            "role_title": "Staff Engineer",
+            "company_context": None,
+            "candidate_summary": "",
+            "keyterms": ["Python", "PostgreSQL"],
+            "topics": [
+                {
+                    "id": "topic-a",
+                    "category": "behavioral",
+                    "title": "Architecture Decisions",
+                    "opening_question": "Walk me through a major architecture tradeoff.",
+                    "key_concepts_to_probe": ["", "tradeoffs"],
+                    # nudge_hints omitted intentionally
+                    "target_minutes": None,
+                },
+                {
+                    "id": "topic-b",
+                    "category": "resume_deep_dive",
+                    "title": "API Latency",
+                    "opening_question": "How did you debug tail latency?",
+                    "key_concepts_to_probe": [],
+                    "nudge_hints": ["   "],
+                    "target_minutes": 4.5,
+                },
+                {
+                    "id": "topic-c",
+                    "category": "jd_technical",
+                    "title": "Database Scaling",
+                    "opening_question": "How do you scale PostgreSQL writes?",
+                    "key_concepts_to_probe": ["partitioning"],
+                    "nudge_hints": ["What happens to secondary indexes?"],
+                    "target_minutes": 40,
+                },
+            ],
+        }
+    )
+    brief = normalize_plan_draft_to_brief(
+        messy_draft,
+        interview_id=uuid4(),
+        resume=resume,
+        job_description=jd,
+        target_duration_min=20,
+    )
+    assert brief.topics[0].category == "jd_technical"
+    assert all(len(t.nudge_hints) >= 1 for t in brief.topics)
+    assert all(len(t.key_concepts_to_probe) >= 1 for t in brief.topics)
+    assert sum(t.target_minutes for t in brief.topics) == 20
+
+    # 2. 20 topics for 15-min interview -> trimmed so all topics fit within 15 minutes.
+    many_topics = InterviewPlanDraft(
+        topics=[
+            InterviewTopicDraft(
+                title=f"Topic {i}",
+                opening_question=f"Explain topic {i}?",
+                target_minutes=3,
+            )
+            for i in range(20)
+        ]
+    )
+    short_brief = normalize_plan_draft_to_brief(
+        many_topics,
+        interview_id=uuid4(),
+        resume=resume,
+        job_description=jd,
+        target_duration_min=15,
+    )
+    assert len(short_brief.topics) <= 15
+    assert sum(t.target_minutes for t in short_brief.topics) == 15
+
+    # 3. 1 topic for 45-min interview -> padded so max 20m/topic still sums to 45m.
+    one_topic = InterviewPlanDraft(
+        topics=[
+            InterviewTopicDraft(
+                title="Only Topic",
+                opening_question="Explain your primary system?",
+                target_minutes=20,
+            )
+        ]
+    )
+    long_brief = normalize_plan_draft_to_brief(
+        one_topic,
+        interview_id=uuid4(),
+        resume=resume,
+        job_description=jd,
+        target_duration_min=45,
+    )
+    assert len(long_brief.topics) >= 3
+    assert sum(t.target_minutes for t in long_brief.topics) == 45
+    assert all(1 <= t.target_minutes <= 20 for t in long_brief.topics)
 
 
 # ---------------------------------------------------------------------------

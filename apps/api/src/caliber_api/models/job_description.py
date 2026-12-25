@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, desc
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, desc, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,6 +22,13 @@ class JobDescription(Base):
     __tablename__ = "job_descriptions"
     __table_args__ = (
         Index("ix_job_descriptions_user_id_created_at_desc", "user_id", desc("created_at")),
+        Index(
+            "uq_job_descriptions_user_demo_preset",
+            "user_id",
+            "demo_preset_id",
+            unique=True,
+            postgresql_where=text("demo_preset_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -44,6 +51,11 @@ class JobDescription(Base):
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     extracted_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    consent_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    consent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

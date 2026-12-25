@@ -31,7 +31,12 @@ from caliber_shared.schemas import (
 )
 
 
-def test_api_settings_module3_defaults_and_emulator_slash_stripping() -> None:
+def test_api_settings_module3_defaults_and_emulator_slash_stripping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for env_key in ("REDIS_URL", "GCS_BUCKET_NAME", "STORAGE_EMULATOR_HOST"):
+        monkeypatch.delenv(env_key, raising=False)
+
     settings = ApiSettings(
         _env_file=None,
         storage_emulator_host="http://127.0.0.1:4443/",

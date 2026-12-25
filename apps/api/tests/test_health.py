@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 from conftest import FakeDbSession
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from pydantic import BaseModel, field_validator
 from sqlalchemy.exc import OperationalError
 
@@ -189,6 +189,81 @@ async def test_lifespan_initializes_session_factory_and_disposes_engine(
     test_app = FastAPI()
     async with lifespan(test_app):
         assert test_app.state.session_factory is dummy_factory
+        assert test_app.state.storage is not None
+        assert test_app.state.job_queue is not None
         assert disposed is False
 
     assert disposed is True
+
+
+async def test_lifespan_boots_cleanly_even_when_storage_emulator_is_offline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caliber_shared.storage import StorageError
+
+    class _DummyEngine:
+        async def dispose(self) -> None:
+            return None
+
+    class _OfflineStorage:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        async def ensure_bucket(self) -> None:
+            raise StorageError("connection refused")
+
+    monkeypatch.setattr("caliber_api.main.create_db_engine", lambda _settings: _DummyEngine())
+    monkeypatch.setattr("caliber_api.main.create_session_factory", lambda _engine: object())
+    monkeypatch.setattr("caliber_api.main.ObjectStorage", _OfflineStorage)
+    monkeypatch.setattr("caliber_api.main.settings.storage_emulator_host", "http://127.0.0.1:4443")
+
+    test_app = FastAPI()
+    async with lifespan(test_app):
+        assert test_app.state.storage is not None
+
+
+async def test_max_body_size_middleware_returns_413_envelope_with_cors_headers() -> None:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    from caliber_api.errors import ErrorEnvelopeMiddleware, MaxBodySizeMiddleware
+
+    test_app = FastAPI()
+    test_app.add_middleware(MaxBodySizeMiddleware, max_body_bytes=64)
+    test_app.add_middleware(ErrorEnvelopeMiddleware)
+    test_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @test_app.post("/upload")
+    async def _upload(request: Request) -> dict[str, int]:
+        body = await request.body()
+        return {"size": len(body)}
+
+    transport = httpx.ASGITransport(app=test_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        # 1. Content-Length fast-path rejection.
+        resp_cl = await client.post(
+            "/upload",
+            content=b"x" * 100,
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert resp_cl.status_code == 413
+        assert resp_cl.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+        assert resp_cl.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+        # 2. Chunked streaming rejection (no Content-Length header).
+        async def _chunked_body():
+            yield b"a" * 40
+            yield b"b" * 40
+
+        resp_stream = await client.post(
+            "/upload",
+            content=_chunked_body(),
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert resp_stream.status_code == 413
+        assert resp_stream.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+        assert resp_stream.headers.get("access-control-allow-origin") == "http://localhost:3000"

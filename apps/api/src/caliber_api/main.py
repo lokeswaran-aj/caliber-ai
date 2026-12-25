@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -10,20 +11,50 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from caliber_api.config import get_settings
 from caliber_api.db import create_db_engine, create_session_factory
-from caliber_api.errors import ErrorEnvelopeMiddleware, register_error_handlers
+from caliber_api.errors import (
+    ErrorEnvelopeMiddleware,
+    MaxBodySizeMiddleware,
+    register_error_handlers,
+)
+from caliber_api.queue import JobQueue
 from caliber_api.routes import health, me
+from caliber_shared.storage import ObjectStorage, StorageError
 
+logger = logging.getLogger("caliber_api")
 settings = get_settings()
+
+# Slightly above the 10 MiB PDF limit to allow multipart/form-data framing overhead.
+MAX_REQUEST_BODY_BYTES = 11 * 1024 * 1024
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-    """Initialize and dispose the async SQLAlchemy engine across app lifecycle."""
+    """Initialize and dispose DB engine, ObjectStorage, and lazy JobQueue cleanly."""
     engine = create_db_engine(settings)
+    storage = ObjectStorage(
+        settings.gcs_bucket_name,
+        api_endpoint=settings.storage_emulator_host,
+        timeout_sec=5.0,
+    )
+    job_queue = JobQueue(settings.redis_url, connect_timeout_sec=2.0)
+
     application.state.session_factory = create_session_factory(engine)
+    application.state.storage = storage
+    application.state.job_queue = job_queue
+
+    # Best-effort bucket check on boot; never crash startup if storage is temporarily offline.
+    if settings.storage_emulator_host:
+        try:
+            await storage.ensure_bucket()
+        except StorageError:
+            logger.warning(
+                "Object storage emulator not reachable at startup; continuing in degraded mode."
+            )
+
     try:
         yield
     finally:
+        await job_queue.close()
         await engine.dispose()
 
 
@@ -34,8 +65,9 @@ app = FastAPI(
 )
 
 register_error_handlers(app)
-# Register ErrorEnvelopeMiddleware before CORSMiddleware so CORS sits outermost
-# and still attaches Access-Control-Allow-Origin headers on 500 error responses.
+# Register MaxBodySizeMiddleware and ErrorEnvelopeMiddleware before CORSMiddleware so CORS
+# sits outermost and still attaches Access-Control-Allow-Origin headers on 413/500 responses.
+app.add_middleware(MaxBodySizeMiddleware, max_body_bytes=MAX_REQUEST_BODY_BYTES)
 app.add_middleware(ErrorEnvelopeMiddleware)
 app.add_middleware(
     CORSMiddleware,

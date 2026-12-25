@@ -6,10 +6,10 @@
 
 | Component | Path | Owns | Does NOT Own |
 |---|---|---|---|
-| **Voice Agent** *(built first)* | `apps/agent` | LiveKit Agents worker, Sarvam STT/LLM/TTS, 3-phase interview handoffs & prompts, `RecorderIO` audio capture & session export | Direct PostgreSQL access (reads fixture now; calls `apps/api` internal HTTP hooks once API is added) |
-| **Shared Python** | `packages/caliber-shared` | Pydantic contracts (`InterviewPlan`, `InterviewCompletionPayload`) and later `ObjectStorage` bucket helper (GCS / `fake-gcs-server`) | Business logic, DB models |
-| **API & Worker** *(Module 2–4)* | `apps/api` | PostgreSQL app tables (SQLAlchemy + Alembic), Redis ARQ jobs, Resume parsing, `sarvam-105b` planning & evaluation, user memory, LiveKit room tokens & dispatch | Live WebRTC voice loop |
-| **Web App** *(Module 5–6)* | `apps/web` | Next.js App Router UI, HeroUI v3, Zustand store, Better Auth (`/api/auth/*`) + JWKS | App domain DB queries, LLM prompts, bucket writes |
+| **Voice Agent** *(Module 1 — built first)* | `apps/agent` | LiveKit Agents worker, Sarvam STT/LLM/TTS, 3-phase interview handoffs & prompts, `RecorderIO` audio capture & local session export | Direct PostgreSQL access (reads static fixture in Module 1; calls `apps/api` internal HTTP hooks once API is added) |
+| **Shared Python** *(introduced in Module 2)* | `packages/caliber-shared` | Cross-service Pydantic contracts extracted from real Module 1 outputs + `ObjectStorage` bucket helper (GCS / `fake-gcs-server`) | Business logic, DB models |
+| **API & Worker** *(Modules 2–4)* | `apps/api` | PostgreSQL app tables (SQLAlchemy + Alembic), Redis ARQ jobs, Resume parsing, `sarvam-105b` planning & evaluation, user memory, LiveKit room tokens & dispatch | Live WebRTC voice loop |
+| **Web App** *(Modules 5–6)* | `apps/web` | Next.js App Router UI, HeroUI v3, Zustand store, Better Auth (`/api/auth/*`) + JWKS | App domain DB queries, LLM prompts, bucket writes |
 
 ## 2. System Flow
 
@@ -19,10 +19,10 @@ Candidate Browser (apps/web)
   ├─ 1. Sign in via Better Auth (/api/auth/*) → receives session + short-lived JWT
   ├─ 2. Upload Resume PDF + JD → apps/api (Bearer JWT verified via Better Auth JWKS)
   │     └─ stores PDF in bucket → Sarvam Document AI parses Markdown
-  │     └─ reads active user_memories → Sarvam 105B generates InterviewPlan JSON
+  │     └─ reads active user_memories → Sarvam 105B generates interview brief/plan JSON
   ├─ 3. Click "Start Interview" → apps/api creates LiveKit room + dispatches agent → returns LiveKit token
   ├─ 4. Live WebRTC audio ↔ LiveKit Cloud ↔ apps/agent
-  │     ├─ Agent loads InterviewPlan (static fixture in Module 1; /internal/interviews/{id}/context in Module 2+)
+  │     ├─ Agent loads interview brief (static fixture in Module 1; /internal/interviews/{id}/context in Module 2+)
   │     ├─ IntroAgent → TechnicalInterviewerAgent (advance_topic) → WrapUpAgent
   │     ├─ Pipeline: Sarvam STTRealtime (saaras:v4) → sarvam-105b-conversations → bulbul:v4-flash
   │     └─ RecorderIO records mixed user + agent audio on one absolute timeline
@@ -34,21 +34,21 @@ Candidate Browser (apps/web)
   └─ 7. Report Page: plays recorded audio from bucket; clicking any transcript turn or mistake seeks to exact offset_sec
 ```
 
-## 3. Core Voice-AI Design Principles (Doc-Verified)
+## 3. Core Voice-AI Design Principles
 
 1. **Live tools control flow, never analytics:** During the call, the agent only exposes flow-control tools (`start_technical_round`, `advance_topic`) so zero analytics round-trips add voice latency. All counting of nudges, stuck moments, timestamps, and ideal answers happens post-call on the full transcript via `sarvam-105b`.
-2. **Pre-compute before joining the room:** Resume parsing, memory lookup, and interview plan generation finish *before* the LiveKit room opens, keeping live context small and first-turn latency low.
-3. **Verified LiveKit (`>=1.9.0,<2`) + Sarvam production pipeline:**
-   - **STT:** `sarvam.STTRealtime(model="saaras:v4", language="en-IN", mode="transcribe", stream_type="fast", vad_min_silence_ms=800, vad_min_speech_ms=120, vad_sot_threshold=0.6, keyterms=plan.keyterms)` — `800ms` silence protects thinking pauses during technical answers, and `keyterms` boosts technical jargon accuracy from the resume/JD.
+2. **Pre-compute before joining the room:** Resume parsing, memory lookup, and interview planning finish *before* the LiveKit room opens, keeping live context small and first-turn latency low.
+3. **LiveKit + Sarvam pipeline (verified against installed SDK & official docs):**
+   - **STT:** `sarvam.STTRealtime` (`saaras:v4`, `stream_type="fast"`, generous thinking-pause silence tolerance, `keyterms` from the resume/JD) — exact constructor arguments verified directly against the installed `livekit-plugins-sarvam` release resolved by `uv add`.
    - **LLM:** `sarvam.LLM(model="sarvam-105b-conversations")` — real-time conversational variant without slow pre-reply reasoning stalls.
-   - **TTS:** `sarvam.TTS(model="bulbul:v4-flash", target_language_code="en-IN", speaker="dev_en_conversational", output_audio_codec="linear16", min_buffer_size=30, pace=0.95)` + `tts.prewarm()` inside the job entrypoint.
-   - **Session:** `AgentSession(vad=None, turn_handling={"turn_detection": "stt", "endpointing": {"mode": "fixed", "min_delay": 0.25}, "interruption": {"enabled": True, "mode": "vad", "min_words": 1, "false_interruption_timeout": 1.4, "resume_false_interruption": True}})` — passing `vad=None` explicitly avoids bundled Silero VAD fighting Sarvam's server-side VAD.
+   - **TTS:** `sarvam.TTS(model="bulbul:v4-flash", ...)` + `tts.prewarm()` inside the job entrypoint.
+   - **Session:** `AgentSession(vad=None, ...)` — passing `vad=None` avoids bundled Silero VAD fighting Sarvam's server-side VAD.
 4. **Audio-timestamp sync math:**
    - `RecorderIO` timestamps recording start (`audio_recording_started_at`).
    - Every `ChatMessage` records `started_speaking_at` and `stopped_speaking_at`.
    - Stored turn offsets: `offset_sec = max(0.0, started_speaking_at - audio_recording_started_at)`.
 
-## 4. Database Ownership (Introduced in Module 2 & 5)
+## 4. Database Ownership (Introduced in Modules 2 & 5)
 
 - **Managed by Better Auth (`apps/web`):** `user`, `session`, `account`, `verification`, `jwks`
 - **Managed by SQLAlchemy + Alembic (`apps/api`):**

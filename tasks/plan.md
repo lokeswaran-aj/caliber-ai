@@ -31,13 +31,13 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification st
 
 ### Phase 3: Live Sarvam + LiveKit Runtime, Recording & Real Session Verification
 - [x] Task 4: Implement `recording.py` (SessionReport → timestamped transcript/events JSON + local audio copy) with unit tests
-- [ ] Task 5: Wire `server.py` and `__main__.py` (Sarvam STTRealtime/LLM/TTS, `prewarm()`, `RecorderIO`, `on_session_end`), create `docs/code-map.md`, verify live in chat mode via `lk agent debugger`, and hand over for live voice test in `console` / `dev` mode
+- [x] Task 5: Wire `server.py` and `__main__.py` (Sarvam STTRealtime/LLM/TTS, `prewarm()`, `RecorderIO`, `on_session_end`), create `docs/code-map.md`, verify live in chat mode via `lk agent debugger`, and hand over for live voice test in `console` / `dev` mode
 
 ### Checkpoint: Module 1 Complete
-- [ ] All pytest suites and `ruff check` pass
-- [ ] `lk agent debugger` multi-turn chat session runs end-to-end with verified tool calls, handoffs, and `.local_runs/` export
+- [x] All pytest suites and `ruff check` pass
+- [x] `lk agent debugger` multi-turn chat session runs end-to-end with verified tool calls, handoffs, and `.local_runs/` export
 - [ ] Live `console` voice session conducts a full Resume+JD+memory technical round and writes playable mixed audio + synced `session_export.json` to `.local_runs/`
-- [ ] `docs/code-map.md` maps every file in the repo
+- [x] `docs/code-map.md` maps every file in the repo
 
 ## Risks and Mitigations
 

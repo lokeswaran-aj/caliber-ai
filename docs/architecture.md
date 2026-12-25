@@ -36,13 +36,14 @@ Candidate Browser (apps/web)
 
 ## 3. Core Voice-AI Design Principles
 
-1. **Live tools control flow, never analytics:** During the call, the agent only exposes flow-control tools (`start_technical_round`, `advance_topic`) so zero analytics round-trips add voice latency. All counting of nudges, stuck moments, timestamps, and ideal answers happens post-call on the full transcript via `sarvam-105b`.
+1. **Live tools control flow, never analytics:** During the call, the agent only exposes flow-control tools (`start_technical_round`, `advance_topic`, `end_interview`) so zero analytics round-trips add voice latency. All counting of nudges, stuck moments, timestamps, and ideal answers happens post-call on the full transcript via `sarvam-105b`.
 2. **Pre-compute before joining the room:** Resume parsing, memory lookup, and interview planning finish *before* the LiveKit room opens, keeping live context small and first-turn latency low.
 3. **LiveKit + Sarvam pipeline (verified against installed SDK & official docs):**
-   - **STT:** `sarvam.STTRealtime` (`saaras:v4`, `stream_type="fast"`, generous thinking-pause silence tolerance, `keyterms` from the resume/JD) — exact constructor arguments verified directly against the installed `livekit-plugins-sarvam` release resolved by `uv add`.
+   - **STT:** `sarvam.STTRealtime` (`saaras:v4`, `stream_type="fast"`, `endpointing="vad"`, `vad_min_silence_ms=250`, tightened noise thresholds `0.7 / 250ms`, and `keyterms` from the resume/JD) so Sarvam finalizes chunks quickly while filtering clicks/coughs.
    - **LLM:** `sarvam.LLM(model="sarvam-105b-conversations")` — real-time conversational variant without slow pre-reply reasoning stalls.
-   - **TTS:** `sarvam.TTS(model="bulbul:v4-flash", ...)` + `tts.prewarm()` inside the job entrypoint.
-   - **Session:** `AgentSession(vad=None, ...)` — passing `vad=None` avoids bundled Silero VAD fighting Sarvam's server-side VAD.
+   - **TTS:** `sarvam.TTS(model="bulbul:v4-flash", pace=1.1, ...)` + `tts.prewarm()` inside the job entrypoint.
+   - **Turn Detection & VAD:** Local Silero VAD (`inference.VAD(model="silero", ...)`) + pinned local `inference.TurnDetector(version="v1-mini")` with `endpointing` (`min_delay=1.1s`, `max_delay=3.5s`) and VAD interruption recovery. LiveKit owns turn boundaries so Sarvam's server-side ~15–18s `is_hard_cut` flushes never interrupt long technical answers, while `v1-mini` behaves identically across `dev`, `console`, and self-hosted `start`.
+   - **Local-only Recording:** `session.start(..., record=False)` disables LiveKit Cloud observability uploads; a local `RecorderIO` attached before the opening greeting captures mixed call audio and exports centered mono MP3 (`48 kHz / 64 kbps`) + `session_export.json` in `on_session_end` via `asyncio.to_thread()`.
 4. **Audio-timestamp sync math:**
    - `RecorderIO` timestamps recording start (`audio_recording_started_at`).
    - Every `ChatMessage` records `started_speaking_at` and `stopped_speaking_at`.
@@ -71,4 +72,4 @@ Candidate Browser (apps/web)
 | Web (`apps/web`) | `pnpm --filter web dev` | Cloud Run |
 | API + Worker (`apps/api`) | `uv run fastapi dev` + `uv run arq` | Cloud Run |
 | LiveKit Room | LiveKit Cloud (dev project) | LiveKit Cloud |
-| Voice Agent (`apps/agent`) | `uv run --package caliber-agent python -m caliber_agent dev` | GCP Compute Engine VM (or LiveKit Cloud Agents) |
+| Voice Agent (`apps/agent`) | `lk agent dev apps/agent/src/caliber_agent/server.py` | GCP Compute Engine VM (or LiveKit Cloud Agents) |

@@ -90,13 +90,13 @@
 
 ---
 
-## Task 4: Implement `recording.py` (SessionReport → timestamped export + audio save)
+## Task 4: Implement `recording.py` (SessionReport → timestamped export + mono MP3 audio)
 
-**Description:** Build `recording.py` to convert LiveKit's `SessionReport` (`chat_history`, per-message `started_speaking_at`/`stopped_speaking_at`, `audio_recording_path`, `audio_recording_started_at`) plus `InterviewState` events into a clean timestamped `session_export.json` and copy the recorded audio file into `.local_runs/<session_id>/`.
+**Description:** Build `recording.py` to convert LiveKit's `SessionReport` (`chat_history`, per-message `started_speaking_at`/`stopped_speaking_at`, `audio_recording_path`, `audio_recording_started_at`) plus `InterviewState` events into a clean timestamped `session_export.json` and downmix the recorded stereo OGG audio into centered mono `recording.mp3` (with raw-copy fallback on decode error) inside `.local_runs/<session_id>/`.
 
 **Acceptance criteria:**
 - [x] Computes `start_offset_sec` and `end_offset_sec` relative to `audio_recording_started_at` (clamped `>= 0.0`, graceful fallback when metrics are absent).
-- [x] Copies recorded audio file (when present) and writes pretty-printed `session_export.json` into `.local_runs/<session_id>/`.
+- [x] Downmixes recorded stereo audio into centered mono `recording.mp3` (48 kHz / 64 kbps via PyAV, with guarded raw-copy fallback) and writes pretty-printed `session_export.json` into `.local_runs/<session_id>/`.
 - [x] Unit tests cover normal multi-turn sessions, missing audio fallback, and offset math accuracy.
 
 **Verification:**
@@ -113,21 +113,21 @@
 
 ---
 
-## Task 5: Wire `server.py` + `__main__.py` (Sarvam + LiveKit + RecorderIO), live chat test & `docs/code-map.md`
+## Task 5: Wire `server.py` + `__main__.py` (Sarvam + LiveKit + local RecorderIO), live test & `docs/code-map.md`
 
-**Description:** Connect the verified Sarvam pipeline (`STTRealtime` `saaras:v4` with `keyterms`, `sarvam-105b-conversations`, `bulbul:v4-flash` + `prewarm()`), `AgentSession(vad=None, ...)`, `RecorderIO` audio capture, and `on_session_end` export in `server.py` and `__main__.py`. Create `docs/code-map.md` mapping every file in the repository, then test the real agent end-to-end in chat mode via `lk agent debugger`.
+**Description:** Connect the verified Sarvam pipeline (`STTRealtime` `saaras:v4` with `keyterms`, `sarvam-105b-conversations`, `bulbul:v4-flash` + `prewarm()`), local Silero VAD + pinned `TurnDetector(version="v1-mini")`, local-only `RecorderIO` (`record=False`, zero Cloud observability uploads), and non-blocking `on_session_end` export in `server.py` and `__main__.py`. Create `docs/code-map.md` mapping every file in the repository, then verify end-to-end via `lk agent debugger` and live `console` / `dev` voice tests.
 
 **Acceptance criteria:**
-- [x] `python -m caliber_agent --help` runs cleanly and supports `console` and `dev` subcommands.
+- [x] `python -m caliber_agent --help` runs cleanly and supports `console`, `dev`, and `start` subcommands.
 - [x] `tts.prewarm()` runs inside the job entrypoint, and `STTRealtime` passes technical `keyterms` from the loaded brief.
-- [x] `on_session_end` writes both playable mixed call audio (when captured via `dev` or `console --record`) and `session_export.json` to `.local_runs/<session_id>/`.
+- [x] `on_session_end` writes both playable centered mono `recording.mp3` (via local-only `RecorderIO`, with `record=False`) and `session_export.json` to `.local_runs/<session_id>/`.
 - [x] `docs/code-map.md` lists every file with a 1-line responsibility summary.
 
 **Verification:**
 - [x] All tests pass: `uv run --package caliber-agent pytest apps/agent/tests -v`
-- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
-- [x] Automated live chat verification: run `lk agent debugger start` → multi-turn `say` through `Intro → Technical → WrapUp` → inspect tool calls, logs, and `.local_runs/<session_id>/session_export.json`.
-- [ ] Live voice verification (user): run `lk agent console apps/agent/src/caliber_agent/server.py --record` (or `uv run --package caliber-agent python -m caliber_agent console --record`), play back the recorded audio file, and inspect `session_export.json` timestamps.
+- [x] Lint & format clean: `uv run --package caliber-agent ruff check apps/agent/` and `ruff format --check apps/agent/`
+- [x] Automated live verification: run `lk agent debugger` through `Intro → Technical → WrapUp` → inspect tool calls, logs, and `.local_runs/<session_id>/session_export.json`.
+- [x] Live voice verification (user): run `lk agent console apps/agent/src/caliber_agent/server.py` (and `lk agent dev`), play back `recording.mp3`, and inspect `session_export.json` timestamps.
 
 **Dependencies:** Task 3, Task 4
 
@@ -142,7 +142,7 @@
 
 ## Checkpoint: Module 1 (`voice-agent`) Complete
 - [x] All tests and lint pass
-- [x] `lk agent debugger` live chat run passes end-to-end
-- [ ] Live voice interview feels natural, nudges effectively, and produces playable mixed audio + synced timestamps
+- [x] `lk agent debugger` live run passes end-to-end
+- [x] Live voice interview feels natural, nudges effectively, and produces playable mono MP3 audio + synced timestamps
 - [x] Clean atomic commits on `main`
-- [ ] Ready to move to Module 2 (`backend-foundation`)
+- [x] Ready to move to Module 2 (`backend-foundation`)

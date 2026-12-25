@@ -19,8 +19,10 @@ During a session, the interviewer loads a realistic **static SWE / AI / ML Resum
 - **Dependency management rule:** Never hand-pin package versions in `pyproject.toml`; always install via `uv add` so the package manager resolves the latest stable versions, then inspect the installed SDK signatures directly.
 - **Voice Agent (`apps/agent`) dependencies (installed via `uv add`):**
   - `livekit-agents[sarvam]`
-  - `python-dotenv`
+  - `av`
+  - `pydantic`
   - `pydantic-settings`
+  - `python-dotenv`
 - **Dev & Test (installed via `uv add --dev`):** `pytest`, `pytest-asyncio`, `ruff`
 - **Sarvam Products Used (3 products live on Day 1!):**
   - **Saaras** (`saaras:v4` via `sarvam.STTRealtime`)
@@ -33,21 +35,23 @@ During a session, the interviewer loads a realistic **static SWE / AI / ML Resum
 # 1. Sync Python workspace dependencies
 uv sync --all-packages
 
-# 2. Run automated tests (state + recording + agent handoff turn tests)
+# 2. Run fast offline tests (no network calls) or full suite (includes @pytest.mark.live Sarvam tests)
+uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v
 uv run --package caliber-agent pytest apps/agent/tests -v
 
-# 3. Lint check
+# 3. Lint & format check
 uv run --package caliber-agent ruff check apps/agent/
+uv run --package caliber-agent ruff format --check apps/agent/
 
 # 4. Automated live text/chat testing with LiveKit agent debugger
 lk agent debugger start -- uv run --package caliber-agent python -m caliber_agent dev
 lk agent debugger say "Hi, I'm ready to get started."
 
-# 5. Talk to the interviewer live in your terminal (mic + speakers, no web app needed!)
-uv run --package caliber-agent python -m caliber_agent console
+# 5. Talk to the interviewer live in your terminal (mic + speakers; local RecorderIO captures recording.mp3 automatically)
+lk agent console apps/agent/src/caliber_agent/server.py
 
-# 6. Run the worker connected to LiveKit Cloud (for LiveKit Playground / later Next.js frontend)
-uv run --package caliber-agent python -m caliber_agent dev
+# 6. Run the worker connected to LiveKit Cloud or a self-hosted LiveKit server
+lk agent dev apps/agent/src/caliber_agent/server.py
 ```
 
 ## Project Structure
@@ -56,8 +60,8 @@ Only **~9 small, readable Python files** inside `apps/agent`:
 
 ```
 caliber-ai/
-├── .gitignore                         # .env, .venv/, __pycache__/, .local_runs/, .local_fixtures/, node_modules/, .next/
-├── .env.example                       # LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, SARVAM_API_KEY, SARVAM_TTS_SPEAKER
+├── .gitignore                         # .env, .venv/, __pycache__/, .local_runs/, .local_fixtures/, console-recordings/, node_modules/, .next/
+├── .env.example                       # SARVAM_API_KEY, LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, SARVAM_TTS_SPEAKER, INTERVIEW_FIXTURE_PATH
 ├── pyproject.toml                     # uv workspace root (members = ["apps/agent"]) + ruff/pytest settings
 ├── .local_fixtures/                   # Gitignored personal Resume/JD brief override (never committed to public repo)
 │   └── brief.json                     # Built from your real Resume + JD for realistic local practice
@@ -68,18 +72,19 @@ caliber-ai/
         ├── pyproject.toml
         ├── src/caliber_agent/
         │   ├── __init__.py
-        │   ├── __main__.py            # CLI entrypoint (`python -m caliber_agent console|dev`)
-        │   ├── config.py              # Pydantic Settings (Sarvam models, speaker, VAD/endpointing knobs, fixture path)
+        │   ├── __main__.py            # CLI entrypoint (`python -m caliber_agent console|dev|start`)
+        │   ├── config.py              # Pydantic Settings (SARVAM_API_KEY, optional voice override, workspace-relative paths)
         │   ├── fixtures.py            # Lightweight InterviewBrief model + PII-free public fixture + .local_fixtures/brief.json loader
         │   ├── state.py               # Code-owned InterviewState (session.userdata): topic index, topic timing, phase/topic log
         │   ├── prompts.py             # Clean, inspectable prompt builders for Intro, Technical (per-topic + nudging rubric), WrapUp
-        │   ├── agents.py              # IntroAgent, TechnicalInterviewerAgent (advance_topic), WrapUpAgent
-        │   ├── recording.py           # SessionReport → timestamped transcript + topic events JSON + local audio copy (.local_runs/)
-        │   └── server.py              # AgentServer, Sarvam STT/LLM/TTS wiring, prewarm(), RecorderIO hook, on_session_end
+        │   ├── agents.py              # IntroAgent, TechnicalInterviewerAgent (on_user_turn_completed + advance_topic), WrapUpAgent (end_interview)
+        │   ├── recording.py           # SessionReport → timestamped transcript/events JSON + centered mono recording.mp3 (raw-copy fallback)
+        │   └── server.py              # AgentServer, inline Sarvam STT/LLM/TTS + Silero VAD + TurnDetector(v1-mini), prewarm(), local RecorderIO, on_session_end
         └── tests/
-            ├── test_state.py          # Pure unit tests for InterviewState topic progression & elapsed timing
-            ├── test_workflow.py       # LiveKit AgentSession turn tests (handoffs + advance_topic tool calls)
-            └── test_recording.py      # Unit tests for SessionReport offset math & local export
+            ├── conftest.py            # Shared FakeClock and sample_brief fixtures
+            ├── test_state.py          # Pure unit tests for fixtures, InterviewState progression, settings, and pipeline wiring
+            ├── test_workflow.py       # Offline prompt/pacing/tool unit tests + @pytest.mark.live AgentSession turn tests
+            └── test_recording.py      # Unit tests for SessionReport offset math, mono MP3 downmix, and local export
 ```
 
 ## Code Style
@@ -101,21 +106,37 @@ class TechnicalInterviewerAgent(Agent):
             instructions=build_technical_instructions(state),
             chat_ctx=chat_ctx,
         )
+        self._state = state
+        self._budget_notified_topics: set[str] = set()
+        self._last_advance_speech_handle: object | None = None
 
     @function_tool()
     async def advance_topic(
         self,
         context: RunContext[InterviewState],
         outcome_summary: str,
-    ):
-        """Move to the next interview topic once the current topic is sufficiently probed or time is up."""
+    ) -> WrapUpAgent | str:
+        """Finish the active topic and fetch the next topic (or hand off to wrap-up)."""
+        speech_handle = getattr(context, "speech_handle", None)
+        if speech_handle is not None and speech_handle is self._last_advance_speech_handle:
+            return "Topic already advanced in this turn."
+        self._last_advance_speech_handle = speech_handle
+
         state = context.userdata
         has_next = state.advance_topic(outcome_summary)
         if not has_next:
-            return WrapUpAgent(state=state, chat_ctx=self.chat_ctx), "All technical topics covered; moving to wrap-up."
+            return WrapUpAgent(
+                state=state,
+                chat_ctx=self.chat_ctx.copy(exclude_instructions=True),
+            )
         # Refresh instructions with ONLY the new current topic so context stays small
         await self.update_instructions(build_technical_instructions(state))
-        return f"Moved to topic {state.current_topic_number}/{state.total_topics}: {state.current_topic.title}"
+        next_topic = state.current_topic
+        assert next_topic is not None
+        return (
+            f"Advanced to topic {state.current_topic_number} of {state.total_topics}: "
+            f"{next_topic.title}. Opening question: {next_topic.opening_question}"
+        )
 ```
 
 ## Testing & Runtime Verification Strategy
@@ -128,15 +149,15 @@ class TechnicalInterviewerAgent(Agent):
    - Verifies one off-topic/guard path.
 3. **Real agent runtime verification in chat mode (`lk agent debugger`):**
    - Start the real agent process via `lk agent debugger start`, drive a multi-turn conversation via `lk agent debugger say`, inspect actual tool calls, handoffs, logs, and the exported `.local_runs/<session_id>/` output.
-4. **Live voice & recording verification (`python -m caliber_agent console` & `dev`):**
-   - User runs a live 2–3 minute mock interview via mic & speakers, evaluates Sarvam STT/LLM/TTS responsiveness and nudging feel, and confirms `.local_runs/<session_id>/` contains both a playable mixed audio file and a synced timestamped JSON export.
+4. **Live voice & recording verification (`lk agent console` & `dev`):**
+   - User runs a live 2–3 minute mock interview via mic & speakers (`lk agent console apps/agent/src/caliber_agent/server.py`), evaluates Sarvam STT/LLM/TTS responsiveness and nudging feel, and confirms `.local_runs/<session_id>/` contains both a playable centered mono `recording.mp3` and a synced timestamped `session_export.json`.
 
 ## Boundaries
 
 - **Always:**
   - Use `uv add` (never hand-pin versions) and verify every LiveKit/Sarvam parameter against the installed SDK + current LiveKit/Sarvam docs.
   - Keep prompts clean, voice-friendly (short spoken turns, no markdown/bullet lists spoken aloud), and separated in `prompts.py`.
-  - Pass `vad=None`, use `STTRealtime` (`saaras:v4`), `sarvam-105b-conversations`, and `bulbul:v4-flash` + `tts.prewarm()`.
+  - Wire `STTRealtime` (`saaras:v4`), `sarvam-105b-conversations`, `bulbul:v4-flash` + `tts.prewarm()`, local Silero VAD + pinned `TurnDetector(version="v1-mini")` (so Sarvam's ~15–18s `is_hard_cut` never interrupts long answers), and local-only `RecorderIO` (`record=False`, zero Cloud uploads).
   - Verify changes by actually running the app/agent (not only pytest/ruff).
   - Update `docs/code-map.md` after every slice.
 - **Ask first:**
@@ -151,11 +172,11 @@ class TechnicalInterviewerAgent(Agent):
 1. `uv sync --all-packages` installs cleanly with latest stable versions resolved by `uv`, and Python verifies `sarvam.STTRealtime`, `sarvam.LLM`, and `sarvam.TTS` imports.
 2. `pytest` passes all state, workflow, and recording tests, and `ruff check` passes with zero errors.
 3. Running the real agent in chat mode (`lk agent debugger`) completes `Intro → Technical (topics 1..N) → WrapUp` cleanly with real Sarvam LLM responses, valid handoffs, and a verified local export in `.local_runs/<session_id>/`.
-4. Running `uv run --package caliber-agent python -m caliber_agent console` conducts a natural, realistic English SWE/AI/ML voice interview grounded in the static Resume + JD + sample past-mistake memory.
+4. Running `lk agent console apps/agent/src/caliber_agent/server.py` conducts a natural, realistic English SWE/AI/ML voice interview grounded in the static Resume + JD + sample past-mistake memory.
 5. When a session ends, `.local_runs/<session_id>/` contains:
-   - A **playable mixed audio file** (both candidate + interviewer voices)
-   - A `session_export.json` with accurate `start_offset_sec` / `end_offset_sec` timestamps for every turn and topic boundary.
-6. `docs/code-map.md` documents every file in `apps/agent` so you can explain the entire agent end-to-end.
+   - A **playable centered mono MP3 (`recording.mp3`)** (both candidate + interviewer voices, raw-copy fallback on decode error)
+   - A `session_export.json` with accurate `start_offset_sec` / `end_offset_sec` timestamps for every turn and topic boundary, plus `final_phase` and `completed`.
+6. `docs/code-map.md` documents every repository file so you can explain the entire agent end-to-end.
 
 ## Out of Scope (Deferred)
 

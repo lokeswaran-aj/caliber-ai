@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars (gitignored) or create environments/<env>.tfvars for non-secret config.
+project_id  = "your-gcp-project-id"
+region      = "asia-south1"
+zone        = "asia-south1-a"
+environment = "hackathon"
+
+# Optional custom domains routed via a Global External HTTPS Load Balancer + Serverless NEGs
+# with a Google-managed SSL certificate (point DNS A records to the custom_domains_lb_ip output;
+# no Google Search Console verification required).
+# web_domain = "caliber.lokes.dev"
+# api_domain = "caliber.backend.lokes.dev"
+
+# Optional sizing overrides (defaults are tuned for a <10 user hackathon demo with zero cold starts)
+# db_tier                = "db-custom-1-3840"
+# db_deletion_protection = false
+# web_min_instances      = 1
+# api_min_instances      = 1
+# agent_machine_type     = "n2-standard-2"
+# sarvam_tts_speaker     = ""

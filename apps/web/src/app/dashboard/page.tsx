@@ -2,8 +2,10 @@ import { BrandMark } from "@/components/brand-mark";
 import { getSession } from "@/lib/session";
 import { Card, Chip, Separator } from "@heroui/react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BackendVerificationCard } from "./backend-verification-card";
+import { RecentInterviewsCard } from "./recent-interviews-card";
 import { SignOutButton } from "./sign-out-button";
 
 export const metadata: Metadata = {
@@ -43,9 +45,17 @@ export default async function DashboardPage() {
               Welcome back, {user.name}
             </h1>
           </div>
-          <Chip color="success" variant="soft" size="sm">
-            Session active
-          </Chip>
+          <div className="flex flex-wrap items-center gap-3">
+            <Chip color="success" variant="soft" size="sm">
+              Session active
+            </Chip>
+            <Link
+              href="/interviews/new"
+              className="inline-flex h-9 items-center justify-center rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
+            >
+              New Mock Interview
+            </Link>
+          </div>
         </section>
 
         <section
@@ -102,40 +112,25 @@ export default async function DashboardPage() {
             id="roadmap-heading"
             className="text-sm font-medium uppercase tracking-wider text-muted"
           >
-            Interview Pipeline
+            Mock Interviews
           </h2>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Card variant="secondary">
-              <Card.Header className="flex-row items-center justify-between gap-2">
-                <Card.Title>Resume &amp; Job Description</Card.Title>
-                <Chip color="default" variant="soft" size="sm">
-                  Coming soon
-                </Chip>
-              </Card.Header>
-              <Card.Content>
-                <p className="text-sm leading-relaxed text-muted">
-                  Upload your PDF resume and paste a target role description so
-                  interview questions adapt to your actual projects.
-                </p>
-              </Card.Content>
-            </Card>
+          <RecentInterviewsCard />
 
-            <Card variant="secondary">
-              <Card.Header className="flex-row items-center justify-between gap-2">
-                <Card.Title>Live Voice Interview Room</Card.Title>
-                <Chip color="default" variant="soft" size="sm">
-                  Coming soon
-                </Chip>
-              </Card.Header>
-              <Card.Content>
-                <p className="text-sm leading-relaxed text-muted">
-                  Connect directly to the real-time voice interviewer once your
-                  interview brief is prepared.
-                </p>
-              </Card.Content>
-            </Card>
-          </div>
+          <Card variant="secondary">
+            <Card.Header className="flex-row items-center justify-between gap-2">
+              <Card.Title>Live Voice Interview Room</Card.Title>
+              <Chip color="default" variant="soft" size="sm">
+                Coming in Module 4
+              </Chip>
+            </Card.Header>
+            <Card.Content>
+              <p className="text-sm leading-relaxed text-muted">
+                Connect directly to the real-time LiveKit + Sarvam voice
+                interviewer using any ready interview plan above.
+              </p>
+            </Card.Content>
+          </Card>
         </section>
       </main>
     </div>

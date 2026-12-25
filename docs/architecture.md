@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | **Voice Agent** | `apps/agent` | Module 1 (`voice-agent`) | LiveKit Agents worker, Sarvam STT/LLM/TTS, 3-phase interview handoffs & prompts, `RecorderIO` audio capture & session export | Direct PostgreSQL access (reads static fixture standalone; calls `apps/api` internal HTTP hooks starting in Modules 4–5) |
 | **Web App** | `apps/web` | Module 2 (`web-auth-foundation`) | Next.js App Router UI, Tailwind v4, HeroUI v3, Better Auth (`/api/auth/*`) + JWKS, browser LiveKit voice room & report UI | App domain DB queries, LLM prompts, bucket writes |
-| **API & Worker** | `apps/api` | Module 2 (`web-auth-foundation`; ARQ worker in Module 5) | FastAPI app, PostgreSQL app tables (SQLAlchemy + Alembic), JWKS JWT verification, resume parsing, `sarvam-105b` planning & evaluation, LiveKit room tokens & dispatch, Redis ARQ jobs | Live WebRTC voice loop, Better Auth tables |
+| **API & Worker** | `apps/api` | Module 2 (`web-auth-foundation`; ARQ worker in Module 3) | FastAPI app, PostgreSQL app tables (SQLAlchemy + Alembic), JWKS JWT verification, Sarvam Document AI extraction, Firecrawl JD scraping, `sarvam-105b` planning & evaluation, LiveKit room tokens & dispatch, Redis ARQ background jobs | Live WebRTC voice loop, Better Auth tables |
 | **Shared Python** | `packages/caliber-shared` | Module 3 (`resume-jd-intake`) | Cross-service Pydantic contracts extracted from real Module 1 outputs + `ObjectStorage` bucket helper (GCS / `fake-gcs-server`) | Business logic, DB models |
 
 ## 2. System Flow (Full V1 Target)
@@ -18,9 +18,9 @@
 Candidate Browser (apps/web)
   │
   ├─ 1. Sign in via Better Auth (/api/auth/*) → receives session + short-lived EdDSA JWT  [Module 2]
-  ├─ 2. Upload Resume PDF + JD → apps/api (Bearer JWT verified via Better Auth JWKS)      [Module 3]
-  │     └─ stores PDF in bucket → Sarvam Document AI parses Markdown
-  │     └─ reads active user_memories [Module 6] → Sarvam 105B generates InterviewBrief JSON
+  ├─ 2. Upload Resume PDF + JD (URL / PDF / text, or Demo Preset) → apps/api (202 Accepted) [Module 3]
+  │     └─ stores uploaded PDFs in bucket → ARQ worker runs Sarvam Document AI extract / Firecrawl + sarvam-105b
+  │     └─ reads active user_memories [Module 6] → ARQ worker runs Sarvam 105B to generate InterviewBrief JSON
   ├─ 3. Click "Start Interview" → apps/api creates LiveKit room + dispatches agent → returns LiveKit token  [Module 4]
   ├─ 4. Live WebRTC audio ↔ LiveKit Cloud ↔ apps/agent                                    [Modules 1 & 4]
   │     ├─ Agent loads InterviewBrief (local fixture standalone; /internal/interviews/{id}/context in Module 4+)
@@ -54,12 +54,13 @@ Candidate Browser (apps/web)
 
 - **Managed by Better Auth (`apps/web`, introduced in Module 2):** `user`, `session`, `account`, `verification`, `jwks`
 - **Managed by SQLAlchemy + Alembic (`apps/api`, added only in the module that uses each table):**
-  1. `resumes` *(Module 3)* — uploaded PDF key, parsed Markdown, structured JSON
-  2. `interviews` *(Module 3, extended in Modules 4–5)* — role, JD, status, `interview_plan_json`, LiveKit room, `audio_gcs_key`, `audio_started_at`, `duration_sec`
-  3. `transcript_turns` *(Module 5)* — `turn_index`, `speaker`, `content`, `start_offset_sec`, `end_offset_sec`, `topic_id`
-  4. `interview_events` *(Module 5)* — phase/topic boundary markers (`topic_start`, `topic_end`, `phase_change`) with `offset_sec`
-  5. `interview_reports` *(Module 5)* — overall score, hiring signal, summary, `nudge_count`, `stuck_count`, dimensions JSON, per-question reviews (with ideal answers & timestamps) JSON
-  6. `user_memories` *(Module 6)* — `topic`, `mistake_summary`, `expected_concept`, `status` (`active` / `improving` / `resolved`), `times_seen`, `last_interview_id`
+  1. `resumes` *(Module 3)* — uploaded PDF key, async status, structured `ExtractedResume` JSONB
+  2. `job_descriptions` *(Module 3)* — URL/PDF/text/demo source, optional PDF key, raw text/Markdown, async status, structured `ExtractedJobDescription` JSONB
+  3. `interviews` *(Module 3, extended in Modules 4–5)* — `resume_id`, `job_description_id`, role, company, duration, status, `interview_plan_json` (`InterviewBrief`), and later LiveKit room, `audio_gcs_key`, `audio_started_at`, `duration_sec`
+  4. `transcript_turns` *(Module 5)* — `turn_index`, `speaker`, `content`, `start_offset_sec`, `end_offset_sec`, `topic_id`
+  5. `interview_events` *(Module 5)* — phase/topic boundary markers (`topic_start`, `topic_end`, `phase_change`) with `offset_sec`
+  6. `interview_reports` *(Module 5)* — overall score, hiring signal, summary, `nudge_count`, `stuck_count`, dimensions JSON, per-question reviews (with ideal answers & timestamps) JSON
+  7. `user_memories` *(Module 6)* — `topic`, `mistake_summary`, `expected_concept`, `status` (`active` / `improving` / `resolved`), `times_seen`, `last_interview_id`
 
 > **Important Alembic Guard (Module 2):** `apps/api/src/caliber_api/db.py` defines `BETTER_AUTH_TABLES`, `alembic_include_name`, and `alembic_include_object` (imported by `apps/api/alembic/env.py`) to exclude Better Auth's tables (`user`, `session`, `account`, `verification`, `jwks`) so Alembic never drops, creates, or alters auth tables — even when Module 3 adds FK references to `user.id` (`text`, not `uuid`). Always run Better Auth migrations before Alembic migrations on a fresh database.
 >
@@ -75,4 +76,4 @@ Candidate Browser (apps/web)
 | Object Bucket | Docker `fsouza/fake-gcs-server` (`STORAGE_EMULATOR_HOST`) | Google Cloud Storage (`gs://...`) | Module 3 |
 | LiveKit Room | LiveKit Cloud (dev project) | LiveKit Cloud | Modules 1 & 4 |
 | Voice Agent (`apps/agent`) | `lk agent dev apps/agent/src/caliber_agent/server.py` | GCP Compute Engine VM (or LiveKit Cloud Agents) | Module 1 |
-| Redis + Worker | Docker `redis:7-alpine` + `uv run --package caliber-api arq` | Memorystore / Redis + Cloud Run worker | Module 5 |
+| Redis + Worker | Docker `redis:7-alpine` + `uv run --package caliber-api arq` | Memorystore / Redis + Cloud Run worker | Module 3 |

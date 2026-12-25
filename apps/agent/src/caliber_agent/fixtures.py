@@ -1,69 +1,26 @@
-"""Lightweight interview brief models and PII-free fixture loader for Module 1."""
+"""Interview brief fixture loader backed by shared caliber_shared schemas."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StringConstraints,
-    model_validator,
+from caliber_shared.schemas.brief import (
+    InterviewBrief,
+    InterviewTopic,
+    Keyterm,
+    MemoryProbe,
+    TopicCategory,
 )
 
-TopicCategory = Literal["resume_deep_dive", "jd_technical", "memory_probe"]
-Keyterm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
-
-
-class InterviewTopic(BaseModel):
-    """One focused technical topic the interviewer probes before calling advance_topic."""
-
-    model_config = ConfigDict(hide_input_in_errors=True)
-
-    id: str = Field(min_length=1)
-    category: TopicCategory
-    title: str = Field(min_length=1)
-    opening_question: str = Field(min_length=1)
-    key_concepts_to_probe: list[str] = Field(min_length=1)
-    nudge_hints: list[str] = Field(min_length=1)
-    target_minutes: int = Field(default=4, ge=1, le=20)
-
-
-class MemoryProbe(BaseModel):
-    """A past mistake remembered from an earlier mock round to re-test today."""
-
-    model_config = ConfigDict(hide_input_in_errors=True)
-
-    topic: str = Field(min_length=1)
-    past_mistake: str = Field(min_length=1)
-    expected_mastery: str = Field(min_length=1)
-
-
-class InterviewBrief(BaseModel):
-    """Structured context loaded before the voice session starts (static now, API-driven later)."""
-
-    model_config = ConfigDict(hide_input_in_errors=True)
-
-    brief_id: str = Field(min_length=1)
-    candidate_name: str = Field(min_length=1)
-    role_title: str = Field(min_length=1)
-    company_context: str = Field(min_length=1)
-    candidate_summary: str = Field(min_length=1)
-    target_duration_min: int = Field(default=15, ge=5, le=60)
-    keyterms: list[Keyterm] = Field(default_factory=list, max_length=50)
-    topics: list[InterviewTopic] = Field(min_length=1)
-    past_mistakes: list[MemoryProbe] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _validate_unique_topic_ids(self) -> InterviewBrief:
-        seen: set[str] = set()
-        for topic in self.topics:
-            if topic.id in seen:
-                raise ValueError(f"duplicate topic id: {topic.id}")
-            seen.add(topic.id)
-        return self
+__all__ = [
+    "InterviewBrief",
+    "InterviewTopic",
+    "Keyterm",
+    "MemoryProbe",
+    "TopicCategory",
+    "build_default_brief",
+    "load_interview_brief",
+]
 
 
 def build_default_brief() -> InterviewBrief:

@@ -72,6 +72,85 @@ def build_error_payload(
     )
 
 
+class _BodyTooLargeError(Exception):
+    """Internal signal raised by MaxBodySizeMiddleware when streamed body exceeds limit."""
+
+
+class MaxBodySizeMiddleware:
+    """Reject oversized HTTP request bodies early with a uniform 413 JSON envelope.
+
+    Mounted inside CORSMiddleware so browsers still receive CORS headers on 413 errors.
+    """
+
+    def __init__(self, app: ASGIApp, *, max_body_bytes: int = 11 * 1024 * 1024) -> None:
+        self.app = app
+        self.max_body_bytes = max_body_bytes
+
+    def _build_413_response(self) -> JSONResponse:
+        return JSONResponse(
+            status_code=413,
+            content=build_error_payload(
+                "PAYLOAD_TOO_LARGE",
+                "Request body exceeds the maximum allowed upload size.",
+            ),
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for header_name, header_value in scope.get("headers", ()):
+            if header_name.lower() == b"content-length":
+                try:
+                    content_length = int(header_value.decode("ascii").strip())
+                except (UnicodeDecodeError, ValueError):
+                    break
+                if content_length > self.max_body_bytes:
+                    response = self._build_413_response()
+                    await response(scope, receive, send)
+                    return
+                break
+
+        received_bytes = 0
+        exceeded = False
+        response_started = False
+
+        async def _limited_receive() -> Message:
+            nonlocal received_bytes, exceeded
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > self.max_body_bytes:
+                    exceeded = True
+                    raise _BodyTooLargeError()
+            return message
+
+        async def _send_wrapper(message: Message) -> None:
+            nonlocal response_started
+            if exceeded:
+                # Suppress any downstream 400/500 emitted after a parser
+                # swallowed _BodyTooLargeError.
+                return
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, _limited_receive, _send_wrapper)
+        except _BodyTooLargeError:
+            exceeded = True
+        except Exception:
+            if not exceeded:
+                raise
+
+        if exceeded:
+            if response_started:
+                return
+            response = self._build_413_response()
+            await response(scope, receive, send)
+
+
 class ErrorEnvelopeMiddleware:
     """Catch unhandled exceptions inside CORSMiddleware so 500s preserve CORS headers."""
 

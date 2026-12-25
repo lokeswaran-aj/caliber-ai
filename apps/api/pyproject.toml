@@ -5,12 +5,19 @@ description = "Caliber AI backend API (FastAPI + PostgreSQL + Better Auth JWKS)"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "arq>=0.28.0",
+    "caliber-shared",
     "fastapi[standard]>=0.168.4",
+    "firecrawl>=4.63.0",
     "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
     "pyjwt[crypto]>=2.15.1",
+    "sarvamai>=0.1.52",
     "sqlalchemy[asyncio]>=2.1.10",
 ]
+
+[tool.uv.sources]
+caliber-shared = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

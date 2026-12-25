@@ -14,12 +14,14 @@ WORKDIR /app
 
 # Copy uv workspace manifests first for dependency layer caching.
 COPY pyproject.toml uv.lock ./
+COPY packages/caliber-shared/pyproject.toml ./packages/caliber-shared/pyproject.toml
 COPY apps/agent/pyproject.toml ./apps/agent/pyproject.toml
 COPY apps/api/pyproject.toml ./apps/api/pyproject.toml
 
 RUN uv sync --locked --no-dev --package caliber-agent --no-install-workspace
 
-# Copy agent source and install non-editably into the virtual environment.
+# Copy shared + agent source and install non-editably into the virtual environment.
+COPY packages/caliber-shared/src ./packages/caliber-shared/src
 COPY apps/agent/src ./apps/agent/src
 
 RUN uv sync --locked --no-dev --package caliber-agent --no-editable

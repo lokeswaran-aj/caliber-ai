@@ -18,5 +18,38 @@ services:
       retries: 10
       start_period: 5s
 
+  redis:
+    image: redis:7-alpine
+    container_name: caliber-ai-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - caliber_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
+  fake-gcs-server:
+    image: fsouza/fake-gcs-server:1.56.1
+    container_name: caliber-ai-gcs
+    restart: unless-stopped
+    command: ["-scheme", "http", "-port", "4443"]
+    ports:
+      - "127.0.0.1:4443:4443"
+    volumes:
+      - caliber_gcs_data:/storage
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4443/_internal/healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
 volumes:
   caliber_postgres_data:
+  caliber_redis_data:
+  caliber_gcs_data:

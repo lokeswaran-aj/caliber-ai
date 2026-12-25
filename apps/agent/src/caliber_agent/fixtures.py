@@ -62,7 +62,7 @@ def build_default_brief() -> InterviewBrief:
         candidate_name="Aarav",
         role_title="Full-Stack + AI Engineer",
         company_context=(
-            "Fast-growing GenAI startup building 0-to-1 voice and chat agent products "
+            "Sarvam AI — GenAI startup building 0-to-1 voice and chat agent products "
             "designed to scale to millions of users."
         ),
         candidate_summary=(
@@ -71,6 +71,7 @@ def build_default_brief() -> InterviewBrief:
         ),
         target_duration_min=15,
         keyterms=[
+            "Sarvam AI",
             "LiveKit",
             "FastAPI",
             "Next.js",

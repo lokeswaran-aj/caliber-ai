@@ -8,7 +8,6 @@ import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from dotenv import load_dotenv
 from livekit.agents import (
     AgentServer,
     AgentSession,
@@ -22,13 +21,10 @@ from livekit.agents.voice.recorder_io import RecorderAudioInput, RecorderIO
 from livekit.plugins import sarvam
 
 from caliber_agent.agents import IntroAgent
-from caliber_agent.config import AgentSettings, find_workspace_root, get_settings
+from caliber_agent.config import AgentSettings, get_settings
 from caliber_agent.fixtures import load_interview_brief
 from caliber_agent.recording import export_session_recording
 from caliber_agent.state import InterviewState
-
-# Ensure repo-root .env is loaded for both AgentSettings and LiveKit CLI credentials.
-load_dotenv(find_workspace_root() / ".env")
 
 logger = logging.getLogger("caliber_agent")
 
@@ -68,6 +64,11 @@ def _build_session_id(ctx: JobContext) -> str:
     return f"{stamp}_{safe_suffix}"
 
 
+def _resolve_tts_speaker(settings: AgentSettings) -> str:
+    """Return the configured Sarvam TTS speaker or our inline default voice."""
+    return settings.sarvam_tts_speaker.strip() or "sanchita_en_social"
+
+
 def build_voice_session(
     settings: AgentSettings,
     state: InterviewState,
@@ -79,11 +80,11 @@ def build_voice_session(
         )
 
     # Sarvam saaras:v4 caps continuous utterances with an internal `is_hard_cut: true`
-    # around 15-18s, which livekit-plugins-sarvam emits as END_OF_SPEECH when
-    # turn_detection="stt". Keeping endpointing="vad" lets Sarvam finalize chunks
-    # cleanly while LiveKit's Silero VAD + TurnDetector below owns turn boundaries.
-    # Tighter VAD thresholds (0.7 / 250ms) suppress clicks, coughs, and short blips
-    # that otherwise trigger phantom "Yeah."/"Yes."/"Okay." hallucinations.
+    # around 15-18s; livekit-plugins-sarvam emits END_OF_SPEECH on every `vad.speech_end`,
+    # which AgentSession would treat as a turn boundary under turn_detection="stt".
+    # Keeping endpointing="vad" lets Sarvam finalize chunks cleanly while LiveKit's local
+    # Silero VAD + TurnDetector owns turn boundaries. Tighter VAD thresholds (0.7 / 250ms)
+    # suppress clicks, coughs, and short blips that trigger phantom short-word hallucinations.
     stt = sarvam.STTRealtime(
         model="saaras:v4",
         language="en-IN",
@@ -103,7 +104,7 @@ def build_voice_session(
     tts = sarvam.TTS(
         model="bulbul:v4-flash",
         target_language_code="en-IN",
-        speaker=settings.sarvam_tts_speaker.strip() or "sanchita_en_social",
+        speaker=_resolve_tts_speaker(settings),
         output_audio_codec="linear16",
         min_buffer_size=30,
         pace=1.1,
@@ -132,12 +133,9 @@ def build_voice_session(
                 "max_delay": 3.5,
             },
             "interruption": {
-                "enabled": True,
                 "mode": "vad",
-                "min_duration": 0.5,
                 "min_words": 2,
                 "false_interruption_timeout": 1.5,
-                "resume_false_interruption": True,
             },
         },
     )
@@ -149,9 +147,7 @@ async def on_session_end(ctx: JobContext) -> None:
     try:
         session = ctx.primary_session
     except RuntimeError:
-        logger.warning(
-            "Session ended before primary AgentSession started; skipping export."
-        )
+        logger.warning("Session ended before primary AgentSession started; skipping export.")
         return
 
     state = session.userdata
@@ -182,9 +178,7 @@ async def on_session_end(ctx: JobContext) -> None:
         extra={
             "session_id": state.session_id,
             "export_json": str(result.export_json_path),
-            "audio_file": (
-                str(result.audio_file_path) if result.audio_file_path else None
-            ),
+            "audio_file": (str(result.audio_file_path) if result.audio_file_path else None),
             "turn_count": len(result.payload["turns"]),
             "duration_sec": result.payload["duration_sec"],
         },
@@ -202,6 +196,7 @@ async def interview_session(ctx: JobContext) -> None:
     session, tts = build_voice_session(settings, state)
     tts.prewarm()
 
+    assert session.stt is not None and session.llm is not None and session.vad is not None
     logger.info(
         "Starting Caliber AI interview session",
         extra={
@@ -211,12 +206,11 @@ async def interview_session(ctx: JobContext) -> None:
             "role_title": brief.role_title,
             "topic_count": state.total_topics,
             "keyterm_count": len(brief.keyterms),
-            "stt_model": session.stt.model if session.stt else None,
-            "llm_model": session.llm.model if session.llm else None,
+            "stt_model": session.stt.model,
+            "llm_model": session.llm.model,
             "tts_model": tts.model,
-            "tts_speaker": settings.sarvam_tts_speaker.strip()
-            or "sanchita_en_social",
-            "vad_model": session.vad.model if session.vad else None,
+            "tts_speaker": _resolve_tts_speaker(settings),
+            "vad_model": session.vad.model,
         },
     )
 

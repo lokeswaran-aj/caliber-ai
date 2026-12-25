@@ -59,8 +59,7 @@ def build_technical_instructions(state: InterviewState) -> str:
     brief = state.brief
     concepts_block = "\n".join(f"- {concept}" for concept in topic.key_concepts_to_probe)
     hints_block = "\n".join(
-        f"- Nudge level {idx}: {hint}"
-        for idx, hint in enumerate(topic.nudge_hints, start=1)
+        f"- Nudge level {idx}: {hint}" for idx, hint in enumerate(topic.nudge_hints, start=1)
     )
 
     memory = _find_matching_memory(state, topic)

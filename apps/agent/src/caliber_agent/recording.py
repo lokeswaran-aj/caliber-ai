@@ -48,16 +48,13 @@ class SessionReportLike(Protocol):
 class SessionExportResult:
     """Paths and serialized payload written for a completed interview session."""
 
-    run_dir: Path
     export_json_path: Path
     audio_file_path: Path | None
     payload: dict[str, Any]
 
 
-def compute_offset(timestamp: float | None, *, origin: float) -> float:
+def compute_offset(timestamp: float, *, origin: float) -> float:
     """Compute a non-negative offset in seconds relative to recording/session start."""
-    if timestamp is None:
-        return 0.0
     return round(max(0.0, timestamp - origin), 3)
 
 
@@ -80,10 +77,9 @@ def _transcode_to_mono_mp3(source: Path, dest: Path) -> bool:
     """Downmix stereo (L=candidate, R=interviewer) call audio into centered mono MP3."""
     try:
         with av.open(str(source)) as in_container:
-            audio_streams = [s for s in in_container.streams if s.type == "audio"]
-            if not audio_streams:
+            if not in_container.streams.audio:
                 return False
-            in_stream = audio_streams[0]
+            in_stream = in_container.streams.audio[0]
 
             resampler = av.AudioResampler(
                 format="s16p",
@@ -129,22 +125,16 @@ def _export_audio_file(source: Path | str | None, run_dir: Path) -> Path | None:
         return None
 
     mp3_path = run_dir / "recording.mp3"
-    if src_path.suffix.lower() == ".mp3":
-        if src_path.resolve() != mp3_path.resolve():
-            shutil.copy2(src_path, mp3_path)
-        return mp3_path
-
     if _transcode_to_mono_mp3(src_path, mp3_path):
         return mp3_path
 
     suffix = src_path.suffix or ".ogg"
     fallback_path = run_dir / f"recording{suffix}"
-    if src_path.resolve() != fallback_path.resolve():
-        try:
-            shutil.copy2(src_path, fallback_path)
-        except OSError as exc:
-            logger.warning("Could not copy fallback audio %s (%s).", src_path.name, exc)
-            return None
+    try:
+        shutil.copy2(src_path, fallback_path)
+    except OSError as exc:
+        logger.warning("Could not copy fallback audio %s (%s).", src_path.name, exc)
+        return None
     return fallback_path
 
 
@@ -199,19 +189,15 @@ def export_session_recording(
     report: SessionReportLike,
     state: InterviewState,
     runs_dir: Path,
-    audio_path: Path | str | None = None,
-    audio_started_at: float | None = None,
 ) -> SessionExportResult:
     """Persist mono MP3 call audio and timestamp-synced session_export.json under runs_dir."""
     run_dir = runs_dir / state.session_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    resolved_audio_started_at = (
-        audio_started_at if audio_started_at is not None else report.audio_recording_started_at
-    )
+    audio_started_at = report.audio_recording_started_at
     origin = (
-        resolved_audio_started_at
-        if resolved_audio_started_at is not None
+        audio_started_at
+        if audio_started_at is not None
         else (report.started_at if report.started_at is not None else state.started_at)
     )
 
@@ -222,8 +208,7 @@ def export_session_recording(
         else compute_offset(ended_at, origin=origin)
     )
 
-    source_audio = audio_path if audio_path is not None else report.audio_recording_path
-    exported_audio = _export_audio_file(source_audio, run_dir)
+    exported_audio = _export_audio_file(report.audio_recording_path, run_dir)
 
     exported_events = [
         {
@@ -247,7 +232,7 @@ def export_session_recording(
         "role_title": state.brief.role_title,
         "started_at": origin,
         "ended_at": ended_at,
-        "audio_recording_started_at": resolved_audio_started_at,
+        "audio_recording_started_at": audio_started_at,
         "duration_sec": duration_sec,
         "audio_file": exported_audio.name if exported_audio is not None else None,
         "final_phase": state.phase,
@@ -261,7 +246,6 @@ def export_session_recording(
     export_json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     return SessionExportResult(
-        run_dir=run_dir,
         export_json_path=export_json_path,
         audio_file_path=exported_audio,
         payload=payload,

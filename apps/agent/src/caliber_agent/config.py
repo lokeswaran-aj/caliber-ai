@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def find_workspace_root() -> Path:
+def _find_workspace_root() -> Path:
     """Locate the monorepo root containing the uv workspace pyproject.toml."""
     for parent in Path(__file__).resolve().parents:
         pyproject = parent / "pyproject.toml"
@@ -20,11 +21,20 @@ def find_workspace_root() -> Path:
     return Path.cwd()
 
 
-_DEFAULT_ENV_FILE = find_workspace_root() / ".env"
+WORKSPACE_ROOT = _find_workspace_root()
+_DEFAULT_ENV_FILE = WORKSPACE_ROOT / ".env"
+
+# Load repo-root .env once so LiveKit SDK/CLI credentials are available in os.environ.
+load_dotenv(_DEFAULT_ENV_FILE)
+
+
+def _resolve_path(raw: str) -> Path:
+    path = Path(raw)
+    return path if path.is_absolute() else WORKSPACE_ROOT / path
 
 
 class AgentSettings(BaseSettings):
-    """Credentials, optional voice override, and local paths loaded from `.env`."""
+    """Sarvam API key, optional voice override, and local paths loaded from `.env`."""
 
     model_config = SettingsConfigDict(
         env_file=_DEFAULT_ENV_FILE,
@@ -32,11 +42,8 @@ class AgentSettings(BaseSettings):
         extra="ignore",
     )
 
-    # API credentials (loaded from .env; validated when starting a live session)
+    # Validated before starting a live session; LiveKit credentials are read by the SDK from env.
     sarvam_api_key: str = ""
-    livekit_url: str = ""
-    livekit_api_key: str = ""
-    livekit_api_secret: str = ""
 
     # Optional voice override (defaults to "sanchita_en_social" in server.py)
     sarvam_tts_speaker: str = ""
@@ -47,13 +54,11 @@ class AgentSettings(BaseSettings):
 
     def resolved_fixture_path(self) -> Path:
         """Resolve fixture path relative to the workspace root when not absolute."""
-        path = Path(self.interview_fixture_path)
-        return path if path.is_absolute() else find_workspace_root() / path
+        return _resolve_path(self.interview_fixture_path)
 
     def resolved_runs_dir(self) -> Path:
         """Resolve local session export directory relative to the workspace root."""
-        path = Path(self.runs_dir)
-        return path if path.is_absolute() else find_workspace_root() / path
+        return _resolve_path(self.runs_dir)
 
 
 def get_settings() -> AgentSettings:

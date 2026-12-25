@@ -10,11 +10,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
-    ValidationError,
     model_validator,
 )
-
-from caliber_agent.config import find_workspace_root
 
 TopicCategory = Literal["resume_deep_dive", "jd_technical", "memory_probe"]
 Keyterm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -233,17 +230,13 @@ def build_default_brief() -> InterviewBrief:
     )
 
 
-def load_interview_brief(fixture_path: str | Path | None = None) -> tuple[InterviewBrief, str]:
+def load_interview_brief(fixture_path: Path) -> tuple[InterviewBrief, str]:
     """Load an InterviewBrief JSON file if present, else fall back to the public default fixture."""
-    if fixture_path is not None:
-        candidate = Path(fixture_path)
-        if not candidate.is_absolute():
-            candidate = find_workspace_root() / candidate
-        if candidate.is_file():
-            try:
-                raw = candidate.read_text(encoding="utf-8")
-                return InterviewBrief.model_validate_json(raw), str(candidate)
-            except (OSError, ValidationError, ValueError) as exc:
-                raise ValueError(f"Invalid interview fixture at {candidate}: {exc}") from exc
+    if fixture_path.is_file():
+        try:
+            raw = fixture_path.read_text(encoding="utf-8")
+            return InterviewBrief.model_validate_json(raw), str(fixture_path)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Invalid interview fixture at {fixture_path}: {exc}") from exc
 
     return build_default_brief(), "default_fixture"

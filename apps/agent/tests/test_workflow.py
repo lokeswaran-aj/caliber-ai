@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from livekit.agents import AgentSession, ChatContext, ChatMessage
@@ -9,77 +11,13 @@ from livekit.plugins import sarvam
 
 from caliber_agent.agents import IntroAgent, TechnicalInterviewerAgent, WrapUpAgent
 from caliber_agent.config import get_settings
-from caliber_agent.fixtures import InterviewBrief, InterviewTopic, MemoryProbe
+from caliber_agent.fixtures import InterviewBrief
 from caliber_agent.prompts import (
     build_intro_instructions,
     build_technical_instructions,
     build_wrap_up_instructions,
 )
 from caliber_agent.state import InterviewState
-
-
-def _two_topic_brief() -> InterviewBrief:
-    return InterviewBrief(
-        brief_id="workflow-test-brief",
-        candidate_name="Sam",
-        role_title="Full-Stack + AI Engineer",
-        company_context="Voice AI startup scaling real-time agents.",
-        candidate_summary=(
-            "Built LiveKit voice agents with FastAPI, PostgreSQL, and Redis; "
-            "built a UPI payments webhook service."
-        ),
-        target_duration_min=10,
-        keyterms=["LiveKit", "FastAPI", "PostgreSQL", "Redis", "idempotency"],
-        topics=[
-            InterviewTopic(
-                id="topic-voice-scale",
-                category="resume_deep_dive",
-                title="Voice Worker Isolation",
-                opening_question=(
-                    "How did you stop slow database writes from adding latency to live voice calls?"
-                ),
-                key_concepts_to_probe=[
-                    "decoupling live audio loop from DB persistence via Redis queue",
-                    "PostgreSQL connection pooling under burst traffic",
-                ],
-                nudge_hints=[
-                    "What happens to turn latency if Postgres takes two seconds mid-call?",
-                    "Think about pushing persistence to an async Redis worker queue.",
-                ],
-                target_minutes=4,
-            ),
-            InterviewTopic(
-                id="topic-memory-idempotency",
-                category="memory_probe",
-                title="Webhook Idempotency",
-                opening_question=(
-                    "Last time webhook retries tripped you up. If two identical payment webhooks "
-                    "arrive at the same millisecond, how do you ensure you only credit once?"
-                ),
-                key_concepts_to_probe=[
-                    "PostgreSQL UNIQUE constraint on idempotency key",
-                    "atomic conditional state update instead of check-then-insert",
-                ],
-                nudge_hints=[
-                    "What happens if two workers both run SELECT first and see no row?",
-                    "Think about INSERT ON CONFLICT DO NOTHING with a Postgres UNIQUE constraint.",
-                ],
-                target_minutes=3,
-            ),
-        ],
-        past_mistakes=[
-            MemoryProbe(
-                topic="Webhook Idempotency",
-                past_mistake=(
-                    "Only checked Redis cache without a durable Postgres UNIQUE constraint."
-                ),
-                expected_mastery=(
-                    "Enforces idempotency atomically with a Postgres UNIQUE constraint and "
-                    "guarded state transition."
-                ),
-            )
-        ],
-    )
 
 
 def _live_sarvam_llm() -> sarvam.LLM:
@@ -93,12 +31,14 @@ def _live_sarvam_llm() -> sarvam.LLM:
 
 
 # ---------------------------------------------------------------------------
-# Fast deterministic prompt-builder unit tests (no network)
+# Fast deterministic prompt & offline agent unit tests (no network)
 # ---------------------------------------------------------------------------
 
 
-def test_intro_prompt_includes_role_candidate_and_voice_rules() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+def test_intro_prompt_includes_role_candidate_and_voice_rules(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
 
     prompt = build_intro_instructions(state)
 
@@ -108,8 +48,10 @@ def test_intro_prompt_includes_role_candidate_and_voice_rules() -> None:
     assert "markdown" in prompt.lower()
 
 
-def test_technical_prompt_scopes_to_active_topic_and_includes_memory_probe() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+def test_technical_prompt_scopes_to_active_topic_and_includes_memory_probe(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
 
     topic1_prompt = build_technical_instructions(state)
@@ -126,8 +68,10 @@ def test_technical_prompt_scopes_to_active_topic_and_includes_memory_probe() -> 
     assert "Only checked Redis cache" in topic2_prompt
 
 
-def test_wrap_up_prompt_summarizes_completed_topics() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+def test_wrap_up_prompt_summarizes_completed_topics(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
     state.advance_topic("Strong explanation of Redis worker decoupling.")
     state.advance_topic("Fixed past mistake with Postgres UNIQUE constraint.")
@@ -141,10 +85,11 @@ def test_wrap_up_prompt_summarizes_completed_topics() -> None:
     assert "numeric score" in prompt.lower()
 
 
-def test_technical_prompt_does_not_leak_unmatched_memory_probe() -> None:
-    brief = _two_topic_brief()
-    brief.topics[1].title = "Completely Different Topic"
-    state = InterviewState(brief=brief)
+def test_technical_prompt_does_not_leak_unmatched_memory_probe(
+    sample_brief: InterviewBrief,
+) -> None:
+    sample_brief.topics[1].title = "Completely Different Topic"
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
     state.advance_topic("Finished topic 1.")
 
@@ -152,22 +97,24 @@ def test_technical_prompt_does_not_leak_unmatched_memory_probe() -> None:
     assert "Only checked Redis cache" not in prompt
 
 
-@pytest.mark.asyncio
-async def test_technical_on_user_turn_completed_injects_over_budget_notice_once() -> None:
-    now = [1_000.0]
-    state = InterviewState(brief=_two_topic_brief(), clock=lambda: now[0])
+async def test_technical_on_user_turn_completed_injects_over_budget_notice_once(
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
+) -> None:
+    clock = make_clock(1_000.0)
+    state = InterviewState(brief=sample_brief, clock=clock)
     state.start_technical()
     agent = TechnicalInterviewerAgent(state=state)
     msg = ChatMessage(role="user", content=["We used Redis."])
 
     # Before reaching 4-minute target: no pacing notice injected
-    now[0] += 120.0
+    clock.advance(120.0)
     turn_ctx_early = ChatContext()
     await agent.on_user_turn_completed(turn_ctx_early, msg)
     assert turn_ctx_early.items == []
 
     # Crosses 4-minute target: injects one system pacing notice
-    now[0] += 130.0
+    clock.advance(130.0)
     turn_ctx_over = ChatContext()
     await agent.on_user_turn_completed(turn_ctx_over, msg)
     assert len(turn_ctx_over.items) == 1
@@ -177,17 +124,17 @@ async def test_technical_on_user_turn_completed_injects_over_budget_notice_once(
     assert "advance_topic" in (injected.text_content or "")
 
     # Subsequent turn on the same topic does not duplicate the notice
-    now[0] += 30.0
+    clock.advance(30.0)
     turn_ctx_repeat = ChatContext()
     await agent.on_user_turn_completed(turn_ctx_repeat, msg)
     assert turn_ctx_repeat.items == []
 
 
-@pytest.mark.asyncio
 async def test_advance_topic_guards_parallel_calls_in_same_speech_handle(
     monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
 ) -> None:
-    state = InterviewState(brief=_two_topic_brief())
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
     agent = TechnicalInterviewerAgent(state=state)
 
@@ -219,11 +166,11 @@ async def test_advance_topic_guards_parallel_calls_in_same_speech_handle(
     assert state.phase == "wrap_up"
 
 
-@pytest.mark.asyncio
 async def test_intro_agent_runs_on_ready_before_greeting(
     monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
 ) -> None:
-    state = InterviewState(brief=_two_topic_brief())
+    state = InterviewState(brief=sample_brief)
     order: list[str] = []
 
     async def _on_ready() -> None:
@@ -247,9 +194,10 @@ async def test_intro_agent_runs_on_ready_before_greeting(
 
 
 @pytest.mark.live
-@pytest.mark.asyncio
-async def test_intro_hands_off_to_technical_when_candidate_is_ready() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+async def test_intro_hands_off_to_technical_when_candidate_is_ready(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     async with (
         _live_sarvam_llm() as llm,
         AgentSession[InterviewState](llm=llm, userdata=state) as session,
@@ -278,9 +226,10 @@ async def test_intro_hands_off_to_technical_when_candidate_is_ready() -> None:
 
 
 @pytest.mark.live
-@pytest.mark.asyncio
-async def test_technical_nudges_vague_answer_instead_of_advancing() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+async def test_technical_nudges_vague_answer_instead_of_advancing(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
 
     async with (
@@ -313,9 +262,10 @@ async def test_technical_nudges_vague_answer_instead_of_advancing() -> None:
 
 
 @pytest.mark.live
-@pytest.mark.asyncio
-async def test_technical_advances_topics_and_hands_off_to_wrap_up() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+async def test_technical_advances_topics_and_hands_off_to_wrap_up(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
 
     async with (
@@ -376,8 +326,7 @@ async def test_technical_advances_topics_and_hands_off_to_wrap_up() -> None:
         seeded2.add_message(
             role="assistant",
             content=(
-                "Nice, and what if a delayed retry arrives after Redis has already evicted "
-                "the key?"
+                "Nice, and what if a delayed retry arrives after Redis has already evicted the key?"
             ),
         )
         await session.current_agent.update_chat_ctx(seeded2)
@@ -405,9 +354,10 @@ async def test_technical_advances_topics_and_hands_off_to_wrap_up() -> None:
 
 
 @pytest.mark.live
-@pytest.mark.asyncio
-async def test_technical_guard_steers_back_without_leaking_answer() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+async def test_technical_guard_steers_back_without_leaking_answer(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
 
     async with (
@@ -439,9 +389,10 @@ async def test_technical_guard_steers_back_without_leaking_answer() -> None:
 
 
 @pytest.mark.live
-@pytest.mark.asyncio
-async def test_wrap_up_ends_session_when_candidate_has_no_questions() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+async def test_wrap_up_ends_session_when_candidate_has_no_questions(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
     state.advance_topic("Covered Redis decoupling.")
     state.advance_topic("Covered Postgres UNIQUE constraint.")
@@ -463,13 +414,13 @@ async def test_wrap_up_ends_session_when_candidate_has_no_questions() -> None:
             intent="Delivers a brief, warm goodbye to end the mock interview.",
         )
         await asyncio.wait_for(closed.wait(), timeout=5.0)
-        assert closed.is_set()
 
 
 @pytest.mark.live
-@pytest.mark.asyncio
-async def test_wrap_up_answers_closing_question_without_hanging_up() -> None:
-    state = InterviewState(brief=_two_topic_brief())
+async def test_wrap_up_answers_closing_question_without_hanging_up(
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
     state.start_technical()
     state.advance_topic("Covered Redis decoupling.")
     state.advance_topic("Covered Postgres UNIQUE constraint.")
@@ -495,4 +446,3 @@ async def test_wrap_up_answers_closing_question_without_hanging_up() -> None:
             ),
         )
         result.expect.no_more_events()
-        assert not closed.is_set()

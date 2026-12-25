@@ -3,15 +3,18 @@ from __future__ import annotations
 import array
 import json
 import math
+import shutil
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import av
 import pytest
 from livekit.agents.llm import ChatContext, ChatMessage
 
-from caliber_agent.fixtures import InterviewBrief, InterviewTopic
+from caliber_agent.fixtures import InterviewBrief
 from caliber_agent.recording import compute_offset, export_session_recording
 from caliber_agent.state import InterviewState
 
@@ -55,7 +58,7 @@ def _write_stereo_ogg(path: Path) -> None:
 
 def _decode_mono_rms_halves(mp3_path: Path) -> tuple[int, str, int, float, float, float]:
     """Decode an MP3 and return channel metadata plus first/second half RMS levels."""
-    resampler = av.AudioResampler(format="s16", layout="mono", rate=44_100)
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=48_000)
     samples = array.array("h")
 
     with av.open(str(mp3_path)) as container:
@@ -73,52 +76,13 @@ def _decode_mono_rms_halves(mp3_path: Path) -> tuple[int, str, int, float, float
             chunk.frombytes(bytes(resampled.planes[0]))
             samples.extend(chunk)
 
-    duration_sec = len(samples) / 44_100
+    duration_sec = len(samples) / 48_000
     midpoint = len(samples) // 2
     first_half = samples[:midpoint]
     second_half = samples[midpoint:]
     rms_first = math.sqrt(sum(s * s for s in first_half) / max(1, len(first_half)))
     rms_second = math.sqrt(sum(s * s for s in second_half) / max(1, len(second_half)))
     return channels, layout, rate, duration_sec, rms_first, rms_second
-
-
-class FakeClock:
-    def __init__(self, start: float = 1_700_000_000.0) -> None:
-        self.now = start
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
-
-
-def _sample_brief() -> InterviewBrief:
-    return InterviewBrief(
-        brief_id="rec-test-brief",
-        candidate_name="Alex",
-        role_title="Full-Stack + AI Engineer",
-        company_context="Voice AI startup",
-        candidate_summary="Voice + full-stack engineer",
-        topics=[
-            InterviewTopic(
-                id="topic-1",
-                category="resume_deep_dive",
-                title="Voice Scaling",
-                opening_question="How did you isolate API workloads?",
-                key_concepts_to_probe=["Redis queue"],
-                nudge_hints=["Think about DB latency."],
-            ),
-            InterviewTopic(
-                id="topic-2",
-                category="memory_probe",
-                title="Webhook Idempotency",
-                opening_question="How do you prevent double credits?",
-                key_concepts_to_probe=["Postgres UNIQUE constraint"],
-                nudge_hints=["Think about concurrent SELECTs."],
-            ),
-        ],
-    )
 
 
 def _make_message(
@@ -147,15 +111,16 @@ def _make_message(
 def test_compute_offset_clamps_negative_values_and_rounds() -> None:
     assert compute_offset(1000.0, origin=1005.0) == 0.0
     assert compute_offset(1012.3456, origin=1000.0) == 12.346
-    assert compute_offset(None, origin=1000.0) == 0.0
 
 
 def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_to_mono_mp3(
     tmp_path: Path,
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
 ) -> None:
     origin = 1_700_000_100.0
-    clock = FakeClock(origin)
-    state = InterviewState(brief=_sample_brief(), session_id="sess-audio-1", clock=clock)
+    clock = make_clock(origin)
+    state = InterviewState(brief=sample_brief, session_id="sess-audio-1", clock=clock)
 
     # Intro -> Topic 1 at +15s -> Topic 2 at +60s -> WrapUp at +110s
     clock.advance(15.0)
@@ -232,9 +197,10 @@ def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_
     runs_dir = tmp_path / "runs"
     result = export_session_recording(report=report, state=state, runs_dir=runs_dir)
 
-    assert result.run_dir == runs_dir / "sess-audio-1"
+    expected_run_dir = runs_dir / "sess-audio-1"
+    assert result.export_json_path == expected_run_dir / "session_export.json"
     assert result.export_json_path.is_file()
-    assert result.audio_file_path == result.run_dir / "recording.mp3"
+    assert result.audio_file_path == expected_run_dir / "recording.mp3"
     assert result.audio_file_path.is_file()
 
     channels, layout, rate, duration_sec, rms_first, rms_second = _decode_mono_rms_halves(
@@ -257,8 +223,8 @@ def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_
     assert saved["completed"] is True
     assert saved["duration_sec"] == 120.0
     assert saved["topic_summaries"] == {
-        "topic-1": "Explained Redis worker decoupling cleanly.",
-        "topic-2": "Proposed Postgres UNIQUE constraint.",
+        "topic-voice-scale": "Explained Redis worker decoupling cleanly.",
+        "topic-memory-idempotency": "Proposed Postgres UNIQUE constraint.",
     }
 
     turns = saved["turns"]
@@ -275,9 +241,9 @@ def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_
     assert [t["topic_id"] for t in turns] == [
         None,
         None,
-        "topic-1",
-        "topic-1",
-        "topic-2",
+        "topic-voice-scale",
+        "topic-voice-scale",
+        "topic-memory-idempotency",
         None,
     ]
     assert turns[0]["start_offset_sec"] == 1.25
@@ -289,20 +255,22 @@ def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_
     assert event_offsets == [
         ("phase_change", None, 0.0),
         ("phase_change", None, 15.0),
-        ("topic_start", "topic-1", 15.0),
-        ("topic_end", "topic-1", 60.0),
-        ("topic_start", "topic-2", 60.0),
-        ("topic_end", "topic-2", 110.0),
+        ("topic_start", "topic-voice-scale", 15.0),
+        ("topic_end", "topic-voice-scale", 60.0),
+        ("topic_start", "topic-memory-idempotency", 60.0),
+        ("topic_end", "topic-memory-idempotency", 110.0),
         ("phase_change", None, 110.0),
     ]
 
 
 def test_export_session_recording_handles_text_mode_without_audio_or_metrics(
     tmp_path: Path,
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
 ) -> None:
     start = 1_700_000_500.0
-    clock = FakeClock(start)
-    state = InterviewState(brief=_sample_brief(), session_id="sess-text-only", clock=clock)
+    clock = make_clock(start)
+    state = InterviewState(brief=sample_brief, session_id="sess-text-only", clock=clock)
     clock.advance(5.0)
     state.start_technical()
 
@@ -330,6 +298,8 @@ def test_export_session_recording_handles_text_mode_without_audio_or_metrics(
     assert result.audio_file_path is None
     saved = json.loads(result.export_json_path.read_text(encoding="utf-8"))
     assert saved["audio_file"] is None
+    assert saved["final_phase"] == "technical"
+    assert saved["completed"] is False
     assert saved["duration_sec"] == 20.0
     actual_turns = [
         (t["start_offset_sec"], t["end_offset_sec"], t["topic_id"]) for t in saved["turns"]
@@ -337,16 +307,18 @@ def test_export_session_recording_handles_text_mode_without_audio_or_metrics(
     assert actual_turns == [
         (1.0, 1.0, None),
         (3.0, 3.0, None),
-        (6.0, 6.0, "topic-1"),
+        (6.0, 6.0, "topic-voice-scale"),
     ]
 
 
-def test_export_session_recording_supports_explicit_audio_override_and_skips_empty_audio(
+def test_export_session_recording_falls_back_on_undecodable_audio_and_skips_empty_audio(
     tmp_path: Path,
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
 ) -> None:
     origin = 1_700_000_900.0
-    clock = FakeClock(origin)
-    state = InterviewState(brief=_sample_brief(), session_id="sess-override", clock=clock)
+    clock = make_clock(origin)
+    state = InterviewState(brief=sample_brief, session_id="sess-fallback", clock=clock)
 
     chat_ctx = ChatContext(
         items=[
@@ -360,27 +332,21 @@ def test_export_session_recording_supports_explicit_audio_override_and_skips_emp
         ]
     )
 
-    # 1. Explicit audio override works even when report.audio_recording_path is None
-    custom_audio = tmp_path / "console_capture.ogg"
-    custom_audio.write_bytes(b"OggS-console-recording")
+    # 1. Undecodable audio falls back to raw copy without crashing
+    undecodable_audio = tmp_path / "console_capture.ogg"
+    undecodable_audio.write_bytes(b"OggS-console-recording")
     report = SimpleNamespace(
         job_id="job-console",
         room="console",
         chat_history=chat_ctx,
-        audio_recording_path=None,
-        audio_recording_started_at=None,
+        audio_recording_path=undecodable_audio,
+        audio_recording_started_at=origin,
         started_at=origin - 10.0,
         timestamp=origin + 10.0,
         duration=10.0,
     )
 
-    res = export_session_recording(
-        report=report,
-        state=state,
-        runs_dir=tmp_path / "runs",
-        audio_path=custom_audio,
-        audio_started_at=origin,
-    )
+    res = export_session_recording(report=report, state=state, runs_dir=tmp_path / "runs")
     assert res.audio_file_path is not None
     assert res.audio_file_path.read_bytes() == b"OggS-console-recording"
     assert res.payload["turns"][0]["start_offset_sec"] == 2.5
@@ -389,22 +355,27 @@ def test_export_session_recording_supports_explicit_audio_override_and_skips_emp
     # 2. Empty (0-byte) audio file is ignored cleanly without crashing
     empty_audio = tmp_path / "empty.ogg"
     empty_audio.write_bytes(b"")
-    state2 = InterviewState(brief=_sample_brief(), session_id="sess-empty", clock=clock)
-    res2 = export_session_recording(
-        report=report,
-        state=state2,
-        runs_dir=tmp_path / "runs",
-        audio_path=empty_audio,
-        audio_started_at=origin,
+    state2 = InterviewState(brief=sample_brief, session_id="sess-empty", clock=clock)
+    report_empty = SimpleNamespace(
+        job_id="job-empty",
+        room="console",
+        chat_history=chat_ctx,
+        audio_recording_path=empty_audio,
+        audio_recording_started_at=origin,
+        started_at=origin,
+        timestamp=origin + 10.0,
+        duration=10.0,
     )
+    res2 = export_session_recording(report=report_empty, state=state2, runs_dir=tmp_path / "runs")
     assert res2.audio_file_path is None
     assert res2.payload["audio_file"] is None
 
 
-@pytest.mark.asyncio
 async def test_on_session_end_offloads_export_to_worker_thread(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
 ) -> None:
     from caliber_agent import server
     from caliber_agent.config import AgentSettings
@@ -426,9 +397,9 @@ async def test_on_session_end_offloads_export_to_worker_thread(
 
     origin = 1_700_001_000.0
     state = InterviewState(
-        brief=_sample_brief(),
+        brief=sample_brief,
         session_id="sess-threaded",
-        clock=FakeClock(origin),
+        clock=make_clock(origin),
     )
     source_audio = tmp_path / "audio.ogg"
     _write_stereo_ogg(source_audio)
@@ -460,14 +431,14 @@ async def test_on_session_end_offloads_export_to_worker_thread(
 def test_export_writes_json_even_when_fallback_audio_copy_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
 ) -> None:
-    import shutil
-
     origin = 1_700_002_000.0
     state = InterviewState(
-        brief=_sample_brief(),
+        brief=sample_brief,
         session_id="sess-copy-fail",
-        clock=FakeClock(origin),
+        clock=make_clock(origin),
     )
     corrupt_audio = tmp_path / "corrupt.ogg"
     corrupt_audio.write_bytes(b"not-valid-ogg")
@@ -498,19 +469,20 @@ def test_export_writes_json_even_when_fallback_audio_copy_fails(
     assert len(saved["turns"]) == 1
 
 
-@pytest.mark.asyncio
 async def test_on_session_end_closes_local_recorder_and_exports_audio(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
 ) -> None:
     from caliber_agent import server
     from caliber_agent.config import AgentSettings
 
     origin = 1_700_003_000.0
     state = InterviewState(
-        brief=_sample_brief(),
+        brief=sample_brief,
         session_id="sess-local-rec",
-        clock=FakeClock(origin),
+        clock=make_clock(origin),
     )
     source_audio = tmp_path / "local-audio.ogg"
     _write_stereo_ogg(source_audio)

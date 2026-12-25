@@ -72,10 +72,6 @@ class InterviewState:
         return max(0.0, self.clock() - self.current_topic_started_at)
 
     @property
-    def total_elapsed_seconds(self) -> float:
-        return max(0.0, self.clock() - self.started_at)
-
-    @property
     def is_over_topic_budget(self) -> bool:
         topic = self.current_topic
         if topic is None:

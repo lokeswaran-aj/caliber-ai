@@ -23,7 +23,7 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification st
 - [x] Task 1: Bootstrap root `uv` workspace, `.gitignore`, `.env.example`, and `apps/agent` package with latest stable dependencies via `uv add`
 
 ### Phase 2: Agent State, Fixtures, and Prompting (The Core Craft)
-- [ ] Task 2: Add `apps/agent` config, lightweight `InterviewBrief` model, PII-free public fixture + gitignored `.local_fixtures/brief.json` (from your real Resume + JD), and code-owned `InterviewState` with unit tests
+- [x] Task 2: Add `apps/agent` config, lightweight `InterviewBrief` model, PII-free public fixture + gitignored `.local_fixtures/brief.json` (from your real Resume + JD), and code-owned `InterviewState` with unit tests
 - [ ] Task 3: Write `prompts.py` and 3-phase `agents.py` (`IntroAgent`, `TechnicalInterviewerAgent`, `WrapUpAgent`) with LiveKit workflow turn tests
 
 ### Checkpoint: Agent Logic & Prompts Review

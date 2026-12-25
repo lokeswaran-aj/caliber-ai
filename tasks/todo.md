@@ -36,15 +36,15 @@
 **Description:** Create `apps/agent` settings (`config.py`), a lightweight `InterviewBrief` model + PII-free public Full-Stack + AI Engineer fixture (`fixtures.py`) that auto-loads a gitignored `.local_fixtures/brief.json` (tailored from your real Resume + JD + 1 sample past mistake), and the pure Python `InterviewState` dataclass (`state.py`) tracking phase, topic index, topic timing, and boundary events.
 
 **Acceptance criteria:**
-- [ ] `fixtures.py` loads `.local_fixtures/brief.json` if present (gitignored, zero PII committed) and cleanly falls back to a realistic anonymized SWE/AI fixture otherwise.
-- [ ] `InterviewState` advances cleanly across `intro → topic 1..N → wrap_up`, logs topic boundary events with timestamps, and reports elapsed topic time so prompts can guide pacing.
-- [ ] Pure unit tests verify state progression, wrap-up boundary, and elapsed-time helpers without needing network access.
+- [x] `fixtures.py` loads `.local_fixtures/brief.json` if present (gitignored, zero PII committed) and cleanly falls back to a realistic anonymized SWE/AI fixture otherwise.
+- [x] `InterviewState` advances cleanly across `intro → topic 1..N → wrap_up`, logs topic boundary events with timestamps, and reports elapsed topic time so prompts can guide pacing.
+- [x] Pure unit tests verify state progression, wrap-up boundary, and elapsed-time helpers without needing network access.
 
 **Verification:**
-- [ ] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_state.py -v`
-- [ ] Runtime fixture loader smoke check via `uv run --package caliber-agent python -c ...`
-- [ ] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
-- [ ] Privacy check: `git status` confirms `.local_fixtures/brief.json` is ignored
+- [x] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_state.py -v`
+- [x] Runtime fixture loader smoke check via `uv run --package caliber-agent python -c ...`
+- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [x] Privacy check: `git status` confirms `.local_fixtures/brief.json` is ignored
 
 **Dependencies:** Task 1
 

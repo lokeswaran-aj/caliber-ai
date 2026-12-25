@@ -83,8 +83,30 @@ uv run --package caliber-agent ruff check apps/agent/ && uv run --package calibe
 uv run --package caliber-agent pytest apps/agent/tests -v
 ```
 
+## GCP Deployment (Terraform + Cloud Build + LiveKit Cloud)
+
+All services can be provisioned and torn down quickly in GCP via Terraform (`infra/terraform/`, remote state in GCS) and parallel Cloud Build (`infra/cloudbuild/build-images.yaml`):
+
+- **Next.js (`apps/web`) & FastAPI (`apps/api`):** Cloud Run v2 (`min_instances = 1`) connected to Cloud SQL over the IAM-authenticated Unix socket (`/cloudsql/...`).
+- **Custom Domains & Managed TLS:** Global External Application Load Balancer + Serverless NEGs + per-domain Google-managed SSL certificates routing `https://caliber.lokes.dev` (web) and `https://caliber.backend.lokes.dev` (API) with HTTP→HTTPS redirects (configured in `infra/terraform/environments/hackathon.tfvars`).
+- **PostgreSQL 16:** Cloud SQL (`deletion_protection = false`, random name suffix to avoid GCP's 7-day instance name lock on rapid teardown/recreate, zero public authorized IPs).
+- **Migrations:** Cloud Run Jobs (`caliber-<env>-migrate-auth` then `caliber-<env>-migrate-api`).
+- **LiveKit Voice Agent (`apps/agent`):** Compute Engine VM (`n2-standard-2` on Container-Optimized OS) with native UDP/TCP WebRTC, 10-minute graceful drain, Cloud Logging, and outbound connection to LiveKit Cloud.
+- **Remote State:** Stored safely in versioned GCS (`gs://caliber-ai-tfstate-<project_id>/caliber-ai/<env>/default.tfstate`) so state survives merging PRs and deleting git worktrees.
+
+```bash
+# Deploy or redeploy (defaults: ENVIRONMENT=hackathon, REGION=asia-south1)
+./infra/scripts/deploy.sh
+
+# Tear down the entire environment cleanly
+./infra/scripts/destroy.sh
+```
+
+See [docs/deployment.md](./docs/deployment.md) for the complete operational runbook (redeploy options, secret rotation, Vercel DNS setup, SSL checks, troubleshooting, and teardown).
+
 ## Documentation
 
+- [docs/deployment.md](./docs/deployment.md) — GCP Terraform deployment, custom domains, remote state, and teardown runbook
 - [docs/intent/caliber-ai.md](./docs/intent/caliber-ai.md) — Problem statement, MVP scope, and non-goals
 - [docs/architecture.md](./docs/architecture.md) — System architecture and design decisions
 - [docs/code-map.md](./docs/code-map.md) — File-by-file repository map

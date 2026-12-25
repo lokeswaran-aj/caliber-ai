@@ -44,7 +44,7 @@ uv run --package caliber-agent ruff check apps/agent/
 uv run --package caliber-agent ruff format --check apps/agent/
 
 # 4. Automated live text/chat testing with LiveKit agent debugger
-lk agent debugger start -- uv run --package caliber-agent python -m caliber_agent dev
+lk agent debugger start apps/agent/src/caliber_agent/server.py
 lk agent debugger say "Hi, I'm ready to get started."
 
 # 5. Talk to the interviewer live in your terminal (mic + speakers; local RecorderIO captures recording.mp3 automatically)

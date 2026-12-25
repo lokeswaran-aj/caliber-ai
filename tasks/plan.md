@@ -34,7 +34,7 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification co
 - [x] `apps/api` pytest (`test_health`, `test_alembic`, `test_auth`), `ruff check`, `ruff format --check`, and `apps/agent` offline tests all pass
 
 ### Phase 3: Next.js Web App, HeroUI v3 & Better Auth (`apps/web`)
-- [ ] Task 4: Scaffold `apps/web` (Next.js App Router, Tailwind v4, HeroUI v3, `typecheck` script), wire `load-root-env.ts` + Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()`, `-D auth` CLI), run Better Auth DB migrate + `alembic check`, and prove real `/api/auth/token` → FastAPI `/api/me` `200 OK` round-trip via curl
+- [x] Task 4: Scaffold `apps/web` (Next.js App Router, Tailwind v4, HeroUI v3, `typecheck` script), wire `load-root-env.ts` + Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()`, `-D auth` CLI), run Better Auth DB migrate + `alembic check`, and prove real `/api/auth/token` → FastAPI `/api/me` `200 OK` round-trip via curl
 - [ ] Task 5: Build Auth & Dashboard UI (`/`, `/sign-in`, `/sign-up`, `api-client.ts`, server-guarded `/dashboard` calling FastAPI `GET /api/me` via Better Auth JWT, Sign Out)
 
 ### Checkpoint: Full-Stack Static & Build Checks

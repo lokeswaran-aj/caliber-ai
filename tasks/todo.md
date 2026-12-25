@@ -136,17 +136,17 @@
 **Description:** Scaffold Next.js App Router (TypeScript + Tailwind v4) in `apps/web` with `--skip-install` (deleting any nested `apps/web/pnpm-workspace.yaml`), install `@heroui/react`, `@heroui/styles`, `better-auth`, `pg`, `@types/pg`, and devDependency `auth` via `pnpm add`, add `"typecheck": "next typegen && tsc --noEmit"`, configure `globals.css` (`@import "tailwindcss";` strictly before `@import "@heroui/styles";`), create `src/lib/load-root-env.ts` (`process.loadEnvFile()` guarded by `existsSync`, imported first by both `next.config.ts` and `src/lib/auth.ts`), wire Better Auth (`pg.Pool`, `emailAndPassword`, `jwt()`, `nextCookies()` last, no `"server-only"`), run Better Auth DB migrate + `alembic check`, and prove the real `Better Auth → /api/auth/token → FastAPI /api/me` contract live via curl.
 
 **Acceptance criteria:**
-- [ ] Single root `pnpm-workspace.yaml` + `pnpm-lock.yaml` install cleanly under pnpm 12 (`strictDepBuilds` satisfied).
-- [ ] `apps/web/src/lib/load-root-env.ts` loads repo-root `.env` without overriding existing env vars and is imported first in `next.config.ts` and `src/lib/auth.ts`.
-- [ ] `pnpm --filter web exec better-auth migrate --yes` creates `user`, `session`, `account`, `verification`, and `jwks` cleanly in Docker Postgres.
-- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini check` reports zero drift against Better Auth's 5 tables.
-- [ ] Live curl smoke test (sign up with cookie jar → `GET /api/auth/token` → `GET http://localhost:8000/api/me` with `Authorization: Bearer <jwt>`) returns `200 OK` with the signed-up user's `user_id` and `email`.
+- [x] Single root `pnpm-workspace.yaml` + `pnpm-lock.yaml` install cleanly under pnpm 12 (`strictDepBuilds` satisfied).
+- [x] `apps/web/src/lib/load-root-env.ts` loads repo-root `.env` without overriding existing env vars and is imported first in `next.config.ts` and `src/lib/auth.ts`.
+- [x] `pnpm --filter web exec better-auth migrate --yes` creates `user`, `session`, `account`, `verification`, and `jwks` cleanly in Docker Postgres.
+- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini check` reports zero drift against Better Auth's 5 tables.
+- [x] Live curl smoke test (sign up with cookie jar → `GET /api/auth/token` → `GET http://localhost:8000/api/me` with `Authorization: Bearer <jwt>`) returns `200 OK` with the signed-up user's `user_id` and `email`.
 
 **Verification:**
-- [ ] `pnpm --filter web exec better-auth migrate --yes`
-- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini check`
-- [ ] Live curl check against `:3000` + `:8000` returning `200 OK` from `/api/me`
-- [ ] `pnpm --filter web typecheck && pnpm --filter web lint`
+- [x] `pnpm --filter web exec better-auth migrate --yes`
+- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+- [x] Live curl check against `:3000` + `:8000` returning `200 OK` from `/api/me`
+- [x] `pnpm --filter web typecheck && pnpm --filter web lint`
 
 **Dependencies:** Task 1, Task 2b, Task 3
 

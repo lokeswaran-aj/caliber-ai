@@ -18,10 +18,12 @@ __pycache__/
 dist/
 build/
 
-# Node / Next.js (future web app)
+# Node / Next.js
 node_modules/
 .next/
 .turbo/
+next-env.d.ts
+*.tsbuildinfo
 
 # OS
 .DS_Store

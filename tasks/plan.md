@@ -22,7 +22,7 @@ Stand up Caliber AI's authenticated full-stack vertical foundation connecting Ne
 See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification commands, and file lists.
 
 ### Phase 1: Infrastructure & Workspace Setup
-- [ ] Task 1: Add Docker PostgreSQL (`127.0.0.1:5432`), root `pnpm` workspace (`allowBuilds` + `packageManager`), `.gitignore` Next.js entries, and append local env vars to `.env.example` / `.env`
+- [x] Task 1: Add Docker PostgreSQL (`127.0.0.1:5432`), root `pnpm` workspace (`allowBuilds` + `packageManager`), `.gitignore` Next.js entries, and append local env vars to `.env.example` / `.env`
 
 ### Phase 2: FastAPI Backend, Database & JWKS Verification (`apps/api`)
 - [ ] Task 2a: Bootstrap `apps/api` package in `uv` workspace (`fastapi[standard]`, `sqlalchemy[asyncio]`, `psycopg[binary]`, `pydantic-settings`), `config.py`, `db.py`, CORS-safe `errors.py`, `GET /health`, and `test_health.py`

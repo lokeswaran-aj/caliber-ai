@@ -7,15 +7,15 @@
 **Description:** Add `docker-compose.yml` running `postgres:16-alpine` bound to `127.0.0.1:5432` with a healthcheck and persistent volume, create root `pnpm-workspace.yaml` (including `allowBuilds` for pnpm 12 `strictDepBuilds`) and root `package.json` (`packageManager` + convenience scripts), add `next-env.d.ts` and `*.tsbuildinfo` to `.gitignore`, and document the new local env vars in `.env.example` (appending local defaults to `.env` without overwriting existing keys).
 
 **Acceptance criteria:**
-- [ ] `docker-compose.yml` defines only `postgres:16-alpine` (no `fake-gcs-server` or `redis` yet), bound to `127.0.0.1:5432:5432`, with `pg_isready` healthcheck.
-- [ ] `pnpm-workspace.yaml` configures `packages: ["apps/*"]` and root `allowBuilds` (`sharp: false`, `unrs-resolver: false`); root `package.json` specifies `packageManager`.
-- [ ] `.gitignore` excludes `next-env.d.ts` and `*.tsbuildinfo` in addition to `.env`, `.env.*`, `.next/`, etc.
-- [ ] `.env.example` documents `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_JWKS_URL`, `NEXT_PUBLIC_API_URL`, and `API_CORS_ORIGINS`; existing `.env` keys (`SARVAM_API_KEY`, `LIVEKIT_*`) are preserved untouched.
-- [ ] `docker compose up -d --wait postgres` succeeds cleanly.
+- [x] `docker-compose.yml` defines only `postgres:16-alpine` (no `fake-gcs-server` or `redis` yet), bound to `127.0.0.1:5432:5432`, with `pg_isready` healthcheck.
+- [x] `pnpm-workspace.yaml` configures `packages: ["apps/*"]` and root `allowBuilds` (`sharp: false`, `unrs-resolver: false`); root `package.json` specifies `packageManager`.
+- [x] `.gitignore` excludes `next-env.d.ts` and `*.tsbuildinfo` in addition to `.env`, `.env.*`, `.next/`, etc.
+- [x] `.env.example` documents `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `BETTER_AUTH_JWKS_URL`, `NEXT_PUBLIC_API_URL`, and `API_CORS_ORIGINS`; existing `.env` keys (`SARVAM_API_KEY`, `LIVEKIT_*`) are preserved untouched.
+- [x] `docker compose up -d --wait postgres` succeeds cleanly.
 
 **Verification:**
-- [ ] `docker compose up -d --wait postgres && docker compose ps` shows `postgres` healthy on `127.0.0.1:5432`
-- [ ] `git status` confirms `.env` stays gitignored
+- [x] `docker compose up -d --wait postgres && docker compose ps` shows `postgres` healthy on `127.0.0.1:5432`
+- [x] `git status` confirms `.env` stays gitignored
 
 **Dependencies:** None
 

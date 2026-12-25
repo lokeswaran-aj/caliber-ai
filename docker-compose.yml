@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: caliber-ai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: caliber
+      POSTGRES_PASSWORD: caliber
+      POSTGRES_DB: caliber_ai
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - caliber_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caliber -d caliber_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  caliber_postgres_data:

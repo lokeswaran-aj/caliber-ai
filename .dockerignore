@@ -1,0 +1,49 @@
+# VCS & editor metadata
+.git
+.gitignore
+.DS_Store
+.vscode
+.idea
+
+# Local secrets, fixtures, and runtime exports
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+.local_fixtures
+.local_runs
+console-recordings
+
+# Python virtualenvs, tests, and caches
+.venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.ruff_cache
+apps/api/tests
+apps/agent/tests
+
+# Node / Next.js artifacts
+node_modules
+apps/web/node_modules
+apps/web/.next
+.turbo
+*.tsbuildinfo
+
+# Terraform state & providers
+infra/terraform/.terraform
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfvars
+!infra/terraform/*.tfvars.example
+infra/terraform/.terraform.lock.hcl
+
+# Docs & agent skills (not needed in runtime images)
+.agents
+docs
+spec
+tasks
+README.md
+LICENSE
+skills-lock.json

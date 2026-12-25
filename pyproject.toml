@@ -15,4 +15,7 @@ known-first-party = ["caliber_shared", "caliber_agent", "caliber_api"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["packages/caliber-shared/tests", "apps/agent/tests", "apps/api/tests"]
-markers = ["live: tests that call live Sarvam LLM APIs"]
+markers = [
+    "live: tests that call live external AI/scraping APIs",
+    "emulator: tests that talk to local Docker fake-gcs-server",
+]

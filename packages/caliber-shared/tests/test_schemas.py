@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from typing import Any, Literal
 
@@ -45,10 +46,19 @@ def _assert_valid_doc_ai_tree(node: dict[str, Any], path: str = "$") -> None:
 
 
 def test_top_level_package_stays_lightweight() -> None:
-    import caliber_shared
-
-    assert hasattr(caliber_shared, "__all__")
-    assert "caliber_shared.storage" not in sys.modules
+    # Run in a fresh interpreter so test collection of test_storage.py does not pollute sys.modules.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, caliber_shared, caliber_shared.schemas; "
+                "assert 'caliber_shared.storage' not in sys.modules; "
+                "assert 'google.cloud.storage' not in sys.modules"
+            ),
+        ],
+        check=True,
+    )
 
 
 def test_strip_unsafe_text_removes_nul_and_lone_surrogates() -> None:

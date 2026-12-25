@@ -10,12 +10,14 @@ WORKDIR /app
 
 # Copy uv workspace manifests first for dependency layer caching.
 COPY pyproject.toml uv.lock ./
+COPY packages/caliber-shared/pyproject.toml ./packages/caliber-shared/pyproject.toml
 COPY apps/api/pyproject.toml ./apps/api/pyproject.toml
 COPY apps/agent/pyproject.toml ./apps/agent/pyproject.toml
 
 RUN uv sync --locked --no-dev --package caliber-api --no-install-workspace
 
-# Copy API source and Alembic migrations, then install non-editably.
+# Copy shared + API source and Alembic migrations, then install non-editably.
+COPY packages/caliber-shared/src ./packages/caliber-shared/src
 COPY apps/api/src ./apps/api/src
 COPY apps/api/alembic ./apps/api/alembic
 COPY apps/api/alembic.ini ./apps/api/alembic.ini

@@ -33,13 +33,13 @@ Build Caliber AI's asynchronous Resume + Job Description intake and dynamic Inte
 See [tasks/todo.md](./todo.md) for detailed acceptance criteria, file lists, and verification commands.
 
 ### Phase 1: Shared Package, Infrastructure & Database
-- [ ] **Task 1a:** Create `packages/caliber-shared` Pydantic schemas (`brief`, `resume`, `job_description`, `pydantic_to_doc_ai_schema`), wire `[tool.uv.sources]` workspace deps, and re-point `apps/agent/fixtures.py` to `caliber_shared`
-- [ ] **Task 1b:** Add `fake-gcs-server` (`-scheme http`, `/storage`) & `redis:7-alpine` to `docker-compose.yml` + `.env.example`, implement `caliber_shared.storage.ObjectStorage` (explicit `api_endpoint`, `bucket.blob()`, async `to_thread`), and verify live emulator tests
-- [ ] **Task 2:** Extend `apps/api` config (`config.py`), add SQLAlchemy models (`resumes`, `job_descriptions`, `interviews` w/ Python UTC timestamps & composite indexes), generate + apply Alembic migration, verify `alembic check` zero drift, and add real-Postgres test fixture
+- [x] **Task 1a** (`1240d0a`): Create `packages/caliber-shared` Pydantic schemas (`brief`, `resume`, `job_description`, `pydantic_to_doc_ai_schema`), wire `[tool.uv.sources]` workspace deps, and re-point `apps/agent/fixtures.py` to `caliber_shared`
+- [x] **Task 1b** (`c6ea015`): Add `fake-gcs-server` (`-scheme http`, `/storage`) & `redis:7-alpine` to `docker-compose.yml` + `.env.example`, implement `caliber_shared.storage.ObjectStorage` (explicit `api_endpoint`, `bucket.blob()`, async `to_thread`), and verify live emulator tests
+- [x] **Task 2** (`1da0da3`): Extend `apps/api` config (`config.py`), add modular SQLAlchemy `models/` package (`resumes`, `job_descriptions`, `interviews` w/ Python UTC timestamps & composite indexes), generate + apply Alembic migration, verify `alembic check` zero drift, and add real-Postgres test fixture
 
 ### Phase 2: Generic Services, ARQ Worker & REST API (`apps/api`)
-- [ ] **Task 3:** Build generic intake & AI services (`pdf_intake`, `url_validation` raising `APIError(422)`, `sarvam_extract` w/ `AsyncSarvamAI`, `firecrawl_client` w/ `AsyncFirecrawl`, two-step `planner`, idempotent `demo_presets`) + unit tests
-- [ ] **Task 4:** Add Redis + ARQ `JobQueue` (resilient startup + early `11 MiB` 413 body limit in `main.py`) & `worker.py` (3 jobs + `reap_stale_jobs` cron, short DB sessions, `Retry(defer=...)`, `asyncio.timeout(150)`, `keep_result=0`) + worker tests
+- [x] **Task 3** (`70212be`): Build generic intake & AI services (`pdf_intake`, `url_validation` raising `APIError(422)`, `sarvam_extract` w/ `AsyncSarvamAI`, `firecrawl_client` w/ `AsyncFirecrawl`, two-step `planner`, idempotent `demo_presets`) + unit tests
+- [x] **Task 4** (`82e3493`): Add Redis + ARQ `JobQueue` (resilient startup + early `11 MiB` 413 body limit in `main.py`) & modular `worker/` package (3 jobs + `reap_stale_jobs` cron, short DB sessions, `Retry(defer=...)`, `asyncio.timeout(150)`, `keep_result=0`) + worker tests
 - [ ] **Task 5:** Implement authenticated REST routes (`/api/resumes`, `/api/job-descriptions`, `/api/demo/presets`, `/api/interviews`) with commit→enqueue ordering, per-user concurrency cap (`429`), GCS-first delete, lightweight list DTOs, and real-Postgres route tests
 
 ### Checkpoint: Backend Pipeline Verified
@@ -72,4 +72,4 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, file lists, and
 
 ## Open Questions
 
-None — ready for user approval of the updated spec, plan, and 9-task breakdown to begin **Task 1a**.
+None — Tasks 1a–4 are completed and committed; awaiting go-ahead to begin **Task 5**.

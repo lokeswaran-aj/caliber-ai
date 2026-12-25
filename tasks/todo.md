@@ -5,7 +5,7 @@
 
 ---
 
-## Task 1a: Create `packages/caliber-shared` Pydantic schemas & re-wire `apps/agent`
+## Task 1a: Create `packages/caliber-shared` Pydantic schemas & re-wire `apps/agent` — Done (`1240d0a`)
 
 **Description:** Create `packages/caliber-shared` registered in root `pyproject.toml` (`members`, `known-first-party`, `testpaths`) and declare `[tool.uv.sources] caliber-shared = { workspace = true }` in `apps/agent/pyproject.toml` (and later `apps/api/pyproject.toml`). Implement:
 - `schemas/common.py`: shared `none_to_empty_list` `BeforeValidator`, `strip_unsafe_text` (strips `\x00` and lone UTF-16 surrogates), and `ConfigDict(hide_input_in_errors=True)` base model.
@@ -17,15 +17,15 @@
 - Update `apps/agent/src/caliber_agent/fixtures.py` to import `InterviewBrief`, `InterviewTopic`, `MemoryProbe`, `TopicCategory`, `Keyterm` from `caliber_shared.schemas.brief`.
 
 **Acceptance criteria:**
-- [ ] `uv sync --all-packages` resolves cleanly with `caliber-shared` workspace dependency.
-- [ ] `ExtractedResume` and `ExtractedJobDescription` cleanly accept `null` for missing scalars and missing lists (coercing `null → []`) and enforce `hide_input_in_errors=True`.
-- [ ] `pydantic_to_doc_ai_schema()` outputs only `{type, properties, items, description, enum}`, preserves sibling descriptions on `$ref` fields, and preserves any object property literally named `"title"`.
-- [ ] `apps/agent` offline test suite passes 100% with zero regressions.
+- [x] `uv sync --all-packages` resolves cleanly with `caliber-shared` workspace dependency.
+- [x] `ExtractedResume` and `ExtractedJobDescription` cleanly accept `null` for missing scalars and missing lists (coercing `null → []`) and enforce `hide_input_in_errors=True`.
+- [x] `pydantic_to_doc_ai_schema()` outputs only `{type, properties, items, description, enum}`, preserves sibling descriptions on `$ref` fields, and preserves any object property literally named `"title"`.
+- [x] `apps/agent` offline test suite passes 100% with zero regressions.
 
 **Verification:**
-- [ ] `uv run --package caliber-shared pytest packages/caliber-shared/tests/test_schemas.py -v`
-- [ ] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
-- [ ] `uv run ruff check packages/caliber-shared apps/agent && uv run ruff format --check packages/caliber-shared apps/agent`
+- [x] `uv run --package caliber-shared pytest packages/caliber-shared/tests/test_schemas.py -v`
+- [x] `uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v`
+- [x] `uv run ruff check packages/caliber-shared apps/agent && uv run ruff format --check packages/caliber-shared apps/agent`
 
 **Dependencies:** None
 
@@ -48,7 +48,7 @@
 
 ---
 
-## Task 1b: Add `fake-gcs-server` + `redis` Docker infra & async `ObjectStorage`
+## Task 1b: Add `fake-gcs-server` + `redis` Docker infra & async `ObjectStorage` — Done (`c6ea015`)
 
 **Description:** Add `fsouza/fake-gcs-server` (bound to `127.0.0.1:4443`, `command: ["-scheme", "http", "-port", "4443"]`, named volume mounted at `/storage`, `wget` healthcheck against `/_internal/healthcheck`) and `redis:7-alpine` (bound to `127.0.0.1:6379`, `redis-cli ping` healthcheck) to `docker-compose.yml`. Document `GCS_BUCKET_NAME`, `STORAGE_EMULATOR_HOST`, `REDIS_URL`, and `FIRECRAWL_API_KEY` in `.env.example` (appending local defaults to `.env` without modifying existing keys). Add `google-cloud-storage` to `packages/caliber-shared` and implement `caliber_shared/storage.py`:
 - `ObjectStorage(bucket_name, api_endpoint=None, project="caliber-local", timeout_sec=10.0)` passing `client_options={"api_endpoint": api_endpoint}` and `AnonymousCredentials()` explicitly when `api_endpoint` is set (never relying on `os.environ`).
@@ -57,15 +57,15 @@
 - Distinguish `NotFound` (`delete_object` returns `False` idempotently) from other storage errors (re-raised cleanly as `StorageError`).
 
 **Acceptance criteria:**
-- [ ] `docker compose up -d --wait postgres redis fake-gcs-server` brings all 3 services healthy.
-- [ ] `ObjectStorage` does not rely on `os.environ["STORAGE_EMULATOR_HOST"]` and works via explicit `api_endpoint`.
-- [ ] Emulator-marked tests (`@pytest.mark.emulator`) prove `ensure_bucket` → `upload_bytes` → `download_bytes` → `delete_object` → idempotent second `delete_object` against live `fake-gcs-server`.
-- [ ] Unit tests verify error mapping (`NotFound` vs transient `StorageError`).
+- [x] `docker compose up -d --wait postgres redis fake-gcs-server` brings all 3 services healthy.
+- [x] `ObjectStorage` does not rely on `os.environ["STORAGE_EMULATOR_HOST"]` and works via explicit `api_endpoint`.
+- [x] Emulator-marked tests (`@pytest.mark.emulator`) prove `ensure_bucket` → `upload_bytes` → `download_bytes` → `delete_object` → idempotent second `delete_object` against live `fake-gcs-server`.
+- [x] Unit tests verify error mapping (`NotFound` vs transient `StorageError`).
 
 **Verification:**
-- [ ] `docker compose up -d --wait postgres redis fake-gcs-server && docker compose ps`
-- [ ] `uv run --package caliber-shared pytest packages/caliber-shared/tests -v`
-- [ ] `uv run ruff check packages/caliber-shared && uv run ruff format --check packages/caliber-shared`
+- [x] `docker compose up -d --wait postgres redis fake-gcs-server && docker compose ps`
+- [x] `uv run --package caliber-shared pytest packages/caliber-shared/tests -v`
+- [x] `uv run ruff check packages/caliber-shared && uv run ruff format --check packages/caliber-shared`
 
 **Dependencies:** Task 1a
 
@@ -82,22 +82,22 @@
 
 ---
 
-## Task 2: Extend `apps/api` config, add DB models (`resumes`, `job_descriptions`, `interviews`), Alembic migration & real-Postgres test harness
+## Task 2: Extend `apps/api` config, add DB models (`resumes`, `job_descriptions`, `interviews`), Alembic migration & real-Postgres test harness — Done (`1da0da3`)
 
-**Description:** Add `caliber-shared` (`[tool.uv.sources] caliber-shared = { workspace = true }`) to `apps/api/pyproject.toml`. Extend `ApiSettings` in `config.py` with `gcs_bucket_name`, `storage_emulator_host`, `redis_url`, `sarvam_api_key`, `firecrawl_api_key`, `max_pdf_upload_bytes` (`10 * 1024 * 1024`), and `max_active_jobs_per_user` (`3`). Create `caliber_api/models.py` defining:
+**Description:** Add `caliber-shared` (`[tool.uv.sources] caliber-shared = { workspace = true }`) to `apps/api/pyproject.toml`. Extend `ApiSettings` in `config.py` with `gcs_bucket_name`, `storage_emulator_host`, `redis_url`, `sarvam_api_key`, `firecrawl_api_key`, `max_pdf_upload_bytes` (`10 * 1024 * 1024`), and `max_active_jobs_per_user` (`3`). Create `caliber_api/models/` package (`enums.py`, `common.py`, `resume.py`, `job_description.py`, `interview.py`, `__init__.py`) defining:
 - Lightweight Better Auth `user` table stub (`Column("id", Text, primary_key=True)`) on `Base.metadata` (excluded by `BETTER_AUTH_TABLES` Alembic guards).
-- `DocumentStatus`, `InterviewStatus`, `Resume`, `JobDescription`, `Interview` with Python-side UTC timestamps (`default=_utcnow`, `onupdate=_utcnow`), composite `(user_id, created_at DESC)` indexes (no duplicate standalone `user_id` index), `demo_preset_id` on `resumes`/`job_descriptions`, `NOT NULL` `role_title` on `interviews`, and `ON DELETE CASCADE` / `ON DELETE SET NULL` FKs.
-- Import `caliber_api.models` in `apps/api/alembic/env.py`, generate & apply the Alembic migration, verify `alembic check` zero drift, and set up a dedicated real-Postgres integration test fixture (using an isolated test database/schema with a stub `user` table) so Tasks 2, 4, and 5 verify real FK cascades, JSONB persistence, and ownership isolation.
+- `DocumentStatus`, `InterviewStatus`, `ResumeSourceType`, `JobDescriptionSourceType`, `Resume`, `JobDescription`, `Interview` with Python-side UTC timestamps (`default=utcnow`, `onupdate=utcnow`), composite `(user_id, created_at DESC)` indexes (no duplicate standalone `user_id` index), `demo_preset_id` on `resumes`/`job_descriptions`, `NOT NULL` `role_title` on `interviews`, and `ON DELETE CASCADE` / `ON DELETE SET NULL` FKs.
+- Import `caliber_api.models` in `apps/api/alembic/env.py`, generate & apply the Alembic migration (`f2873853db53_add_resume_jd_interview_tables.py`), verify `alembic check` zero drift, and set up a dedicated real-Postgres integration test fixture (using an isolated `caliber_ai_test` database with a stub `user` table) so Tasks 2, 4, and 5 verify real FK cascades, JSONB persistence, and ownership isolation.
 
 **Acceptance criteria:**
-- [ ] `alembic upgrade head` and `alembic check` succeed cleanly with Better Auth's 5 tables untouched.
-- [ ] Real-Postgres integration tests verify `resumes`, `job_descriptions`, and `interviews` inserts, `updated_at` advancement on async update, `ON DELETE CASCADE` from `user`, `ON DELETE SET NULL` from `resumes`/`job_descriptions` to `interviews`, and JSONB round-trip.
-- [ ] `test_alembic.py` continues to pass with real FK models registered on `Base.metadata`.
+- [x] `alembic upgrade head` and `alembic check` succeed cleanly with Better Auth's 5 tables untouched.
+- [x] Real-Postgres integration tests verify `resumes`, `job_descriptions`, and `interviews` inserts, `updated_at` advancement on async update, `ON DELETE CASCADE` from `user`, `ON DELETE SET NULL` from `resumes`/`job_descriptions` to `interviews`, and JSONB round-trip.
+- [x] `test_alembic.py` continues to pass with real FK models registered on `Base.metadata`.
 
 **Verification:**
-- [ ] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
-- [ ] `uv run --package caliber-api pytest apps/api/tests -v`
-- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+- [x] `uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head && uv run --package caliber-api alembic -c apps/api/alembic.ini check`
+- [x] `uv run --package caliber-api pytest apps/api/tests -v`
+- [x] `uv run ruff check apps/api && uv run ruff format --check apps/api`
 
 **Dependencies:** Task 1b
 
@@ -105,9 +105,14 @@
 - `apps/api/pyproject.toml`
 - `uv.lock`
 - `apps/api/src/caliber_api/config.py`
-- `apps/api/src/caliber_api/models.py`
+- `apps/api/src/caliber_api/models/__init__.py`
+- `apps/api/src/caliber_api/models/common.py`
+- `apps/api/src/caliber_api/models/enums.py`
+- `apps/api/src/caliber_api/models/resume.py`
+- `apps/api/src/caliber_api/models/job_description.py`
+- `apps/api/src/caliber_api/models/interview.py`
 - `apps/api/alembic/env.py`
-- `apps/api/alembic/versions/*_add_resume_jd_interview_tables.py`
+- `apps/api/alembic/versions/f2873853db53_add_resume_jd_interview_tables.py`
 - `apps/api/tests/conftest.py`
 - `apps/api/tests/test_alembic.py`
 - `apps/api/tests/test_models.py`
@@ -116,7 +121,7 @@
 
 ---
 
-## Task 3: Build generic async PDF/URL intake, Sarvam extraction, Firecrawl, two-step planner & demo preset services
+## Task 3: Build generic async PDF/URL intake, Sarvam extraction, Firecrawl, two-step planner & demo preset services — Done (`70212be`)
 
 **Description:** Add `sarvamai` and `firecrawl` to `apps/api` via `uv add`. Implement modular services under `apps/api/src/caliber_api/services/`:
 - `errors.py`: `ExtractionError`, `NonRetryableExtractionError`, `TransientExtractionError`.
@@ -130,15 +135,15 @@
 - `demo_presets.py`: 2 realistic, PII-free presets (`fullstack_ai`, `backend_swe`) returning typed `(ExtractedResume, ExtractedJobDescription)`.
 
 **Acceptance criteria:**
-- [ ] All Sarvam and Firecrawl calls are genuinely async (no blocking sync I/O on the event loop).
-- [ ] Both Resume PDF and JD PDF use `extract_pdf_to_model()`; both JD URL/text and planner use `extract_text_to_model()`.
-- [ ] `validate_jd_url()` raises `APIError(422)` directly for LinkedIn (including trailing-dot / subdomain / `lnkd.in`), IP literals, and dotless hosts.
-- [ ] `planner.py` guarantees a valid `InterviewBrief` even when raw LLM keyterms exceed 64 chars or topic IDs collide, and balances topic minutes to `target_duration_min`.
-- [ ] Comprehensive offline unit tests pass (mocked Sarvam/Firecrawl), plus opt-in `@pytest.mark.live` smoke tests.
+- [x] All Sarvam and Firecrawl calls are genuinely async (no blocking sync I/O on the event loop).
+- [x] Both Resume PDF and JD PDF use `extract_pdf_to_model()`; both JD URL/text and planner use `extract_text_to_model()`.
+- [x] `validate_jd_url()` raises `APIError(422)` directly for LinkedIn (including trailing-dot / subdomain / `lnkd.in`), IP literals, and dotless hosts.
+- [x] `planner.py` guarantees a valid `InterviewBrief` even when raw LLM keyterms exceed 64 chars or topic IDs collide, and balances topic minutes to `target_duration_min`.
+- [x] Comprehensive offline unit tests pass (mocked Sarvam/Firecrawl), plus opt-in `@pytest.mark.live` smoke tests.
 
 **Verification:**
-- [ ] `uv run --package caliber-api pytest apps/api/tests/test_services.py -m "not live" -v`
-- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+- [x] `uv run --package caliber-api pytest apps/api/tests/test_services.py -m "not live" -v`
+- [x] `uv run ruff check apps/api && uv run ruff format --check apps/api`
 
 **Dependencies:** Task 2
 
@@ -159,12 +164,12 @@
 
 ---
 
-## Task 4: Wire Redis + ARQ job queue, early 413 body guard & background worker (`queue.py`, `worker.py`)
+## Task 4: Wire Redis + ARQ job queue, early 413 body guard & modular background worker (`queue.py`, `worker/`) — Done (`82e3493`)
 
 **Description:** Add `arq` to `apps/api` via `uv add`. Implement:
 - `caliber_api/queue.py`: `JobQueue` wrapping `ArqRedis` with resilient lazy/short-timeout (`2s`) connection handling (so FastAPI boots cleanly even if Redis is temporarily down, returning `503` on enqueue) and unique job IDs (`enqueue_extract_resume`, `enqueue_extract_job_description`, `enqueue_generate_interview_plan`).
 - `caliber_api/main.py` & `errors.py`: wire `ObjectStorage` + `JobQueue` in `lifespan` (no startup crash if Redis/GCS is temporarily down) and add an early `11 MiB` request body limit middleware (inside `CORSMiddleware`) returning our uniform `413 PAYLOAD_TOO_LARGE` JSON error envelope with CORS headers intact.
-- `caliber_api/worker.py`: `WorkerSettings` (`redis_settings` from `REDIS_URL`, `job_timeout=180`, `max_tries=2`, `keep_result=0`, `on_startup`, `on_shutdown`, `cron_jobs=[cron(reap_stale_jobs, minute={0,5,10,15,20,25,30,35,40,45,50,55})]`) implementing:
+- `caliber_api/worker/` package (`common.py`, `resume_jobs.py`, `jd_jobs.py`, `plan_jobs.py`, `reaper.py`, `settings.py`, `__init__.py`): `WorkerSettings` (`redis_settings` from `REDIS_URL`, `job_timeout=180`, `max_tries=2`, `keep_result=0`, `on_startup`, `on_shutdown`, `cron_jobs=[cron(reap_stale_jobs, minute={0,5,10,15,20,25,30,35,40,45,50,55})]`) implementing:
   - `extract_resume_job(ctx, resume_id)`
   - `extract_job_description_job(ctx, jd_id)`
   - `generate_interview_plan_job(ctx, interview_id)`
@@ -172,12 +177,12 @@
 - Every job uses short DB sessions (closed during external I/O), conditional `UPDATE`s (reclaiming `processing` on retry; cleanly no-oping if row was deleted mid-job), `async with asyncio.timeout(150):`, explicit `Retry(defer=10 * job_try)` on transient errors while `job_try < max_tries`, and marks `failed` when `job_try >= max_tries` or on `NonRetryableExtractionError` / deleted linked resume or JD.
 
 **Acceptance criteria:**
-- [ ] FastAPI boots cleanly even when Redis/GCS are offline, and returns `413 PAYLOAD_TOO_LARGE` JSON envelope with CORS headers on >11 MiB requests.
-- [ ] Worker tests prove: happy paths (`pdf`, `url`, `text`, `plan`), transient error raises `Retry` on try 1 and marks `failed` on try 2, `asyncio.timeout` marks `failed` cleanly, mid-job row deletion exits without `StaleDataError`, deleted linked resume marks interview `failed`, and `reap_stale_jobs` marks old stuck rows `failed`.
+- [x] FastAPI boots cleanly even when Redis/GCS are offline, and returns `413 PAYLOAD_TOO_LARGE` JSON envelope with CORS headers on >11 MiB requests.
+- [x] Worker tests prove: happy paths (`pdf`, `url`, `text`, `plan`), transient error raises `Retry` on try 1 and marks `failed` on try 2, `asyncio.timeout` marks `failed` cleanly, mid-job row deletion exits without `StaleDataError`, deleted linked resume marks interview `failed`, and `reap_stale_jobs` marks old stuck rows `failed`.
 
 **Verification:**
-- [ ] `uv run --package caliber-api pytest apps/api/tests/test_worker.py apps/api/tests/test_health.py -v`
-- [ ] `uv run ruff check apps/api && uv run ruff format --check apps/api`
+- [x] `uv run --package caliber-api pytest apps/api/tests/test_worker.py apps/api/tests/test_health.py -v`
+- [x] `uv run ruff check apps/api && uv run ruff format --check apps/api`
 
 **Dependencies:** Task 3
 
@@ -185,10 +190,15 @@
 - `apps/api/pyproject.toml`
 - `uv.lock`
 - `apps/api/src/caliber_api/queue.py`
-- `apps/api/src/caliber_api/worker.py`
+- `apps/api/src/caliber_api/worker/__init__.py`
+- `apps/api/src/caliber_api/worker/common.py`
+- `apps/api/src/caliber_api/worker/resume_jobs.py`
+- `apps/api/src/caliber_api/worker/jd_jobs.py`
+- `apps/api/src/caliber_api/worker/plan_jobs.py`
+- `apps/api/src/caliber_api/worker/reaper.py`
+- `apps/api/src/caliber_api/worker/settings.py`
 - `apps/api/src/caliber_api/errors.py`
 - `apps/api/src/caliber_api/main.py`
-- `apps/api/tests/conftest.py`
 - `apps/api/tests/test_health.py`
 - `apps/api/tests/test_worker.py`
 

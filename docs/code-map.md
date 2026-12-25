@@ -20,6 +20,7 @@ Living guide mapping every repository file to its exact responsibility. Updated 
 | [.agents/skills/](../.agents/skills/) | Local engineering workflow and LiveKit/Sarvam skill definitions |
 | [docs/intent/caliber-ai.md](./intent/caliber-ai.md) | Confirmed statement of intent, target users, MVP scope, and non-goals |
 | [docs/architecture.md](./architecture.md) | Full-stack system architecture (Sarvam models, LiveKit agents, Better Auth + FastAPI + Postgres foundation, and upcoming modules) |
+| [docs/deployment.md](./deployment.md) | Agent-ready GCP deployment, remote GCS state, custom domains/DNS, secret rotation, verification, and teardown runbook |
 | [docs/code-map.md](./code-map.md) | This living repository file-to-responsibility guide |
 | [spec/capability-map.md](../spec/capability-map.md) | Seven-module vertical roadmap from `voice-agent` (Module 1) through `gcp-deploy` (Module 7) |
 | [spec/SPEC-voice-agent.md](../spec/SPEC-voice-agent.md) | Shipped Module 1 specification for the live voice interviewer |
@@ -110,6 +111,32 @@ Living guide mapping every repository file to its exact responsibility. Updated 
 | [apps/web/src/app/dashboard/page.tsx](../apps/web/src/app/dashboard/page.tsx) | Server Component dashboard verifying session via `getSession()`, rendering workspace status, account profile, and pipeline cards |
 | [apps/web/src/app/dashboard/sign-out-button.tsx](../apps/web/src/app/dashboard/sign-out-button.tsx) | Client Sign Out control calling `authClient.signOut()`, clearing TanStack Query cache, and redirecting to `/sign-in` |
 | [apps/web/src/app/dashboard/backend-verification-card.tsx](../apps/web/src/app/dashboard/backend-verification-card.tsx) | Client card fetching `GET /api/me` via TanStack Query (`useQuery`) and Axios, rendering loading skeleton, connected status, or retryable error state |
+
+## GCP Deployment & Containers (`infra/` + Dockerfiles)
+
+| Path | Responsibility |
+| --- | --- |
+| [.dockerignore](../.dockerignore) | Keeps Docker build contexts minimal and excludes `.env*`, `.local_*`, build caches, tests, and Terraform state (`.gitignore` controls Cloud Build source uploads) |
+| [apps/web/Dockerfile](../apps/web/Dockerfile) | Multi-stage `node:24-slim` + `pnpm@12.29.0` Dockerfile with `migrate` target (Better Auth schema migrations) and standalone `runner` target (Next.js production server on port 8080) |
+| [apps/api/Dockerfile](../apps/api/Dockerfile) | Multi-stage `uv` + `python:3.13-slim-bookworm` Dockerfile serving FastAPI via `uvicorn` (and reused by the Alembic migration Cloud Run Job) |
+| [apps/agent/Dockerfile](../apps/agent/Dockerfile) | Multi-stage `uv` + `python:3.13-slim-bookworm` Dockerfile pre-running `livekit.agents download-files`, exposing port 8081 health check, and launching `python -m caliber_agent start` as PID 1 |
+| [infra/cloudbuild/build-images.yaml](../infra/cloudbuild/build-images.yaml) | Parallel Cloud Build pipeline building and pushing `linux/amd64` images for `api`, `agent`, `web-migrate`, and `web` to Artifact Registry |
+| [infra/terraform/versions.tf](../infra/terraform/versions.tf) | Terraform `>= 1.9`, GCS remote state backend, and `hashicorp/google` (`~> 6.0`) / `hashicorp/random` (`~> 3.6`) provider config |
+| [infra/terraform/variables.tf](../infra/terraform/variables.tf) | Environment, sizing, custom domain (`web_domain`, `api_domain`), image tag, and bootstrap input variables |
+| [infra/terraform/locals.tf](../infra/terraform/locals.tf) | Resource naming prefix, common labels, custom/fallback Cloud Run URLs, CORS origins, and Artifact Registry image URIs |
+| [infra/terraform/apis.tf](../infra/terraform/apis.tf) | Enables required GCP APIs with `disable_on_destroy = false` so shared projects stay untouched on teardown |
+| [infra/terraform/artifact_registry.tf](../infra/terraform/artifact_registry.tf) | Regional Docker Artifact Registry repository with retention cleanup policies |
+| [infra/terraform/database.tf](../infra/terraform/database.tf) | Cloud SQL PostgreSQL 16 instance (random name suffix for fast destroy/recreate, zero public authorized IPs), `caliber_ai` database, and `caliber` user |
+| [infra/terraform/secrets.tf](../infra/terraform/secrets.tf) | Terraform-managed internal secrets (`database-url`, `better-auth-secret`) and external provider secret shells (`sarvam-api-key`, `livekit-*`) |
+| [infra/terraform/iam.tf](../infra/terraform/iam.tf) | Dedicated least-privilege Service Accounts (`web`, `api`, `agent`) and scoped Cloud SQL, Artifact Registry, Logging, and Secret Manager IAM bindings |
+| [infra/terraform/cloud_run.tf](../infra/terraform/cloud_run.tf) | Cloud Run v2 services (`web`, `api`), `migrate-auth`/`migrate-api` Cloud Run Jobs, and Global External Application LB + Serverless NEGs + Google-managed SSL cert for custom domains |
+| [infra/terraform/agent_vm.tf](../infra/terraform/agent_vm.tf) | Compute Engine `n2-standard-2` VM on Container-Optimized OS running `apps/agent` with clean rollout triggers |
+| [infra/terraform/templates/agent-cloud-init.yaml.tftpl](../infra/terraform/templates/agent-cloud-init.yaml.tftpl) | COS `cloud-config` bootstrapping `caliber-agent.service` (pulls image via metadata OAuth token, loads Secret Manager env into tmpfs `/run`, streams to Cloud Logging, 10-min graceful drain) |
+| [infra/terraform/outputs.tf](../infra/terraform/outputs.tf) | Exposes primary/fallback URLs, Global LB static IP & SSL cert name, Artifact Registry path, Cloud SQL connection name, migration jobs, agent VM details, and external secret IDs |
+| [infra/terraform/environments/hackathon.tfvars](../infra/terraform/environments/hackathon.tfvars) | Non-secret environment defaults for `hackathon` (`project_id`, `region`, `zone`, `web_domain`, `api_domain`), auto-loaded by `deploy.sh` and `destroy.sh` |
+| [infra/terraform/terraform.tfvars.example](../infra/terraform/terraform.tfvars.example) | Example variable overrides file (`terraform.tfvars` is gitignored) |
+| [infra/scripts/deploy.sh](../infra/scripts/deploy.sh) | One-command GCS state init, bootstrap, secret check, parallel Cloud Build, Terraform apply, and ordered DB migrations (`migrate-auth` → `migrate-api`) |
+| [infra/scripts/destroy.sh](../infra/scripts/destroy.sh) | One-command remote-state Terraform teardown for an isolated environment |
 
 ## Local Gitignored Runtime Folders
 

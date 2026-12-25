@@ -1,0 +1,113 @@
+#cloud-config
+
+write_files:
+  - path: /etc/caliber-agent/run.sh
+    permissions: "0644"
+    owner: root:root
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+
+      PROJECT_ID="${project_id}"
+      REGION="${region}"
+      AGENT_IMAGE="${agent_image}"
+      SARVAM_TTS_SPEAKER="${sarvam_tts_speaker}"
+      ENV_FILE="/run/caliber-agent.env"
+      DOCKER_CFG_DIR="/run/caliber-docker"
+
+      fetch_token() {
+        curl -fsS -H "Metadata-Flavor: Google" \
+          "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" \
+          | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
+      }
+
+      fetch_secret() {
+        local secret_id="$1"
+        local token="$2"
+        local raw b64 val
+        raw="$(curl -fsS -H "Authorization: Bearer $${token}" \
+          "https://secretmanager.googleapis.com/v1/projects/$${PROJECT_ID}/secrets/$${secret_id}/versions/latest:access")"
+        b64="$(printf '%s' "$${raw}" | tr -d '\n\r ' | sed -n 's/.*"data":"\([^"]*\)".*/\1/p')"
+        if [[ -z "$${b64}" ]]; then
+          echo "ERROR: Secret $${secret_id} has no payload data." >&2
+          exit 1
+        fi
+        val="$(printf '%s' "$${b64}" | base64 -d | tr -d '\r\n')"
+        if [[ -z "$${val}" ]]; then
+          echo "ERROR: Secret $${secret_id} decoded to an empty value." >&2
+          exit 1
+        fi
+        printf '%s' "$${val}"
+      }
+
+      ACCESS_TOKEN="$(fetch_token)"
+      if [[ -z "$${ACCESS_TOKEN}" ]]; then
+        echo "ERROR: Failed to obtain VM metadata access token." >&2
+        exit 1
+      fi
+
+      mkdir -p "$${DOCKER_CFG_DIR}"
+      chmod 700 "$${DOCKER_CFG_DIR}"
+      export DOCKER_CONFIG="$${DOCKER_CFG_DIR}"
+
+      printf '%s' "$${ACCESS_TOKEN}" | docker login -u oauth2accesstoken --password-stdin "https://$${REGION}-docker.pkg.dev"
+      docker pull "$${AGENT_IMAGE}"
+      rm -rf "$${DOCKER_CFG_DIR}"
+
+      # Fetch each secret into a variable first so `set -e` aborts immediately on any error
+      # (command substitutions inside printf/heredocs can otherwise hide non-zero exits).
+      SARVAM_API_KEY_VAL="$(fetch_secret "${sarvam_api_key_secret}" "$${ACCESS_TOKEN}")"
+      LIVEKIT_URL_VAL="$(fetch_secret "${livekit_url_secret}" "$${ACCESS_TOKEN}")"
+      LIVEKIT_API_KEY_VAL="$(fetch_secret "${livekit_api_key_secret}" "$${ACCESS_TOKEN}")"
+      LIVEKIT_API_SECRET_VAL="$(fetch_secret "${livekit_api_secret_secret}" "$${ACCESS_TOKEN}")"
+
+      umask 077
+      : > "$${ENV_FILE}"
+      {
+        printf 'SARVAM_API_KEY=%s\n' "$${SARVAM_API_KEY_VAL}"
+        printf 'LIVEKIT_URL=%s\n' "$${LIVEKIT_URL_VAL}"
+        printf 'LIVEKIT_API_KEY=%s\n' "$${LIVEKIT_API_KEY_VAL}"
+        printf 'LIVEKIT_API_SECRET=%s\n' "$${LIVEKIT_API_SECRET_VAL}"
+        printf 'RUNS_DIR=/tmp/caliber_runs\n'
+        if [[ -n "$${SARVAM_TTS_SPEAKER}" ]]; then
+          printf 'SARVAM_TTS_SPEAKER=%s\n' "$${SARVAM_TTS_SPEAKER}"
+        fi
+      } > "$${ENV_FILE}"
+
+      docker rm -f caliber-agent >/dev/null 2>&1 || true
+
+      exec docker run \
+        --rm \
+        --name caliber-agent \
+        --init \
+        --network host \
+        --env-file "$${ENV_FILE}" \
+        --log-driver=gcplogs \
+        --log-opt gcp-meta-name=caliber-agent \
+        "$${AGENT_IMAGE}"
+
+  - path: /etc/systemd/system/caliber-agent.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Caliber AI LiveKit Voice Agent
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      ExecStart=/bin/bash /etc/caliber-agent/run.sh
+      ExecStop=/usr/bin/docker stop -t 600 caliber-agent
+      ExecStopPost=/bin/rm -f /run/caliber-agent.env
+      TimeoutStopSec=630
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now caliber-agent.service

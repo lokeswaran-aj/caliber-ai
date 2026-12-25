@@ -1,14 +1,85 @@
 from __future__ import annotations
 
+import array
 import json
+import math
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import av
+import pytest
 from livekit.agents.llm import ChatContext, ChatMessage
 
 from caliber_agent.fixtures import InterviewBrief, InterviewTopic
 from caliber_agent.recording import compute_offset, export_session_recording
 from caliber_agent.state import InterviewState
+
+
+def _write_stereo_ogg(path: Path) -> None:
+    """Create a 1.0s stereo OGG Opus file: Left=440Hz (first half), Right=880Hz (second half)."""
+    sample_rate = 48_000
+    chunk_samples = 960  # 20ms Opus frame
+    total_chunks = 50  # 1.0s total
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), mode="w", format="ogg") as container:
+        stream = container.add_stream("libopus", rate=sample_rate)
+        stream.codec_context.layout = "stereo"
+        pts = 0
+
+        for chunk_idx in range(total_chunks):
+            pcm = array.array("h")
+            for i in range(chunk_samples):
+                t = (chunk_idx * chunk_samples + i) / sample_rate
+                if chunk_idx < total_chunks // 2:
+                    left = int(12_000 * math.sin(2.0 * math.pi * 440.0 * t))
+                    right = 0
+                else:
+                    left = 0
+                    right = int(12_000 * math.sin(2.0 * math.pi * 880.0 * t))
+                pcm.append(left)
+                pcm.append(right)
+
+            frame = av.AudioFrame(format="s16", layout="stereo", samples=chunk_samples)
+            frame.sample_rate = sample_rate
+            frame.pts = pts
+            pts += chunk_samples
+            frame.planes[0].update(pcm.tobytes())
+            for packet in stream.encode(frame):
+                container.mux(packet)
+
+        for packet in stream.encode(None):
+            container.mux(packet)
+
+
+def _decode_mono_rms_halves(mp3_path: Path) -> tuple[int, str, int, float, float, float]:
+    """Decode an MP3 and return channel metadata plus first/second half RMS levels."""
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=44_100)
+    samples = array.array("h")
+
+    with av.open(str(mp3_path)) as container:
+        stream = container.streams.audio[0]
+        channels = stream.codec_context.channels
+        layout = stream.codec_context.layout.name
+        rate = stream.codec_context.rate
+        for frame in container.decode(stream):
+            for resampled in resampler.resample(frame):
+                chunk = array.array("h")
+                chunk.frombytes(bytes(resampled.planes[0]))
+                samples.extend(chunk)
+        for resampled in resampler.resample(None):
+            chunk = array.array("h")
+            chunk.frombytes(bytes(resampled.planes[0]))
+            samples.extend(chunk)
+
+    duration_sec = len(samples) / 44_100
+    midpoint = len(samples) // 2
+    first_half = samples[:midpoint]
+    second_half = samples[midpoint:]
+    rms_first = math.sqrt(sum(s * s for s in first_half) / max(1, len(first_half)))
+    rms_second = math.sqrt(sum(s * s for s in second_half) / max(1, len(second_half)))
+    return channels, layout, rate, duration_sec, rms_first, rms_second
 
 
 class FakeClock:
@@ -79,7 +150,7 @@ def test_compute_offset_clamps_negative_values_and_rounds() -> None:
     assert compute_offset(None, origin=1000.0) == 0.0
 
 
-def test_export_session_recording_syncs_timestamps_topics_and_copies_audio(
+def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_to_mono_mp3(
     tmp_path: Path,
 ) -> None:
     origin = 1_700_000_100.0
@@ -145,8 +216,7 @@ def test_export_session_recording_syncs_timestamps_topics_and_copies_audio(
     )
 
     source_audio = tmp_path / "lk-temp" / "audio.ogg"
-    source_audio.parent.mkdir(parents=True)
-    source_audio.write_bytes(b"OggS-fake-audio-payload")
+    _write_stereo_ogg(source_audio)
 
     report = SimpleNamespace(
         job_id="job-123",
@@ -164,13 +234,25 @@ def test_export_session_recording_syncs_timestamps_topics_and_copies_audio(
 
     assert result.run_dir == runs_dir / "sess-audio-1"
     assert result.export_json_path.is_file()
-    assert result.audio_file_path == result.run_dir / "recording.ogg"
-    assert result.audio_file_path.read_bytes() == b"OggS-fake-audio-payload"
+    assert result.audio_file_path == result.run_dir / "recording.mp3"
+    assert result.audio_file_path.is_file()
+
+    channels, layout, rate, duration_sec, rms_first, rms_second = _decode_mono_rms_halves(
+        result.audio_file_path
+    )
+    assert channels == 1
+    assert layout == "mono"
+    assert rate == 44_100
+    assert duration_sec >= 0.85
+    # First half came exclusively from Left channel, second half from Right channel.
+    # Both must survive with strong energy in the downmixed mono MP3.
+    assert rms_first > 1_000.0
+    assert rms_second > 1_000.0
 
     saved = json.loads(result.export_json_path.read_text(encoding="utf-8"))
     assert saved["session_id"] == "sess-audio-1"
     assert saved["room_name"] == "interview-room-1"
-    assert saved["audio_file"] == "recording.ogg"
+    assert saved["audio_file"] == "recording.mp3"
     assert saved["duration_sec"] == 120.0
     assert saved["topic_summaries"] == {
         "topic-1": "Explained Redis worker decoupling cleanly.",
@@ -315,3 +397,59 @@ def test_export_session_recording_supports_explicit_audio_override_and_skips_emp
     )
     assert res2.audio_file_path is None
     assert res2.payload["audio_file"] is None
+
+
+@pytest.mark.asyncio
+async def test_on_session_end_offloads_export_to_worker_thread(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caliber_agent import server
+    from caliber_agent.config import AgentSettings
+
+    event_loop_thread_id = threading.get_ident()
+    export_thread_ids: list[int] = []
+    real_export = export_session_recording
+
+    def _spy_export(**kwargs):  # type: ignore[no-untyped-def]
+        export_thread_ids.append(threading.get_ident())
+        return real_export(**kwargs)
+
+    monkeypatch.setattr(server, "export_session_recording", _spy_export)
+    monkeypatch.setattr(
+        server,
+        "get_settings",
+        lambda: AgentSettings(_env_file=None, runs_dir=str(tmp_path / "runs")),
+    )
+
+    origin = 1_700_001_000.0
+    state = InterviewState(
+        brief=_sample_brief(),
+        session_id="sess-threaded",
+        clock=FakeClock(origin),
+    )
+    source_audio = tmp_path / "audio.ogg"
+    _write_stereo_ogg(source_audio)
+
+    report = SimpleNamespace(
+        job_id="job-thread",
+        room="room-thread",
+        chat_history=ChatContext(items=[]),
+        audio_recording_path=source_audio,
+        audio_recording_started_at=origin,
+        started_at=origin,
+        timestamp=origin + 5.0,
+        duration=5.0,
+    )
+    fake_session = SimpleNamespace(userdata=state)
+    fake_ctx = SimpleNamespace(
+        primary_session=fake_session,
+        make_session_report=lambda _session: report,
+    )
+
+    await server.on_session_end(fake_ctx)  # type: ignore[arg-type]
+
+    assert len(export_thread_ids) == 1
+    assert export_thread_ids[0] != event_loop_thread_id
+    assert (tmp_path / "runs" / "sess-threaded" / "recording.mp3").is_file()
+    assert (tmp_path / "runs" / "sess-threaded" / "session_export.json").is_file()

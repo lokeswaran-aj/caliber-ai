@@ -2,26 +2,33 @@
 
 Converts LiveKit's SessionReport + code-owned InterviewState events into a local run folder:
   .local_runs/<session_id>/
-    ├── recording.ogg         (copied mixed user + interviewer audio, when captured)
+    ├── recording.mp3         (centered mono MP3 downmixed from LiveKit's stereo OGG)
     └── session_export.json   (turns + topic boundary events synced to audio 0.0s)
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+import av
 from livekit.agents.llm import ChatContext, ChatMessage
 
 from caliber_agent.state import InterviewState, TopicEvent
+
+logger = logging.getLogger("caliber_agent.recording")
 
 _ROLE_TO_SPEAKER = {
     "user": "candidate",
     "assistant": "interviewer",
 }
+
+_MP3_SAMPLE_RATE = 44_100
+_MP3_BIT_RATE = 128_000
 
 
 class SessionReportLike(Protocol):
@@ -69,19 +76,72 @@ def resolve_topic_at(timestamp: float, events: list[TopicEvent]) -> str | None:
     return active_topic_id
 
 
-def _copy_audio_file(source: Path | str | None, run_dir: Path) -> Path | None:
-    """Copy a non-empty recorded audio file into run_dir, returning its new path or None."""
+def _transcode_to_mono_mp3(source: Path, dest: Path) -> bool:
+    """Downmix stereo (L=candidate, R=interviewer) call audio into centered mono MP3."""
+    try:
+        with av.open(str(source)) as in_container:
+            audio_streams = [s for s in in_container.streams if s.type == "audio"]
+            if not audio_streams:
+                return False
+            in_stream = audio_streams[0]
+
+            resampler = av.AudioResampler(
+                format="s16p",
+                layout="mono",
+                rate=_MP3_SAMPLE_RATE,
+            )
+
+            with av.open(str(dest), mode="w", format="mp3") as out_container:
+                out_stream = out_container.add_stream("libmp3lame", rate=_MP3_SAMPLE_RATE)
+                out_stream.codec_context.layout = "mono"
+                out_stream.codec_context.bit_rate = _MP3_BIT_RATE
+
+                for frame in in_container.decode(in_stream):
+                    for resampled in resampler.resample(frame):
+                        for packet in out_stream.encode(resampled):
+                            out_container.mux(packet)
+
+                # Flush resampler and MP3 encoder buffers
+                for resampled in resampler.resample(None):
+                    for packet in out_stream.encode(resampled):
+                        out_container.mux(packet)
+                for packet in out_stream.encode(None):
+                    out_container.mux(packet)
+
+        return dest.is_file() and dest.stat().st_size > 0
+    except (av.FFmpegError, ValueError, OSError) as exc:
+        logger.warning(
+            "Could not transcode %s to mono MP3 (%s); falling back to raw copy.",
+            source.name,
+            exc,
+        )
+        if dest.exists():
+            dest.unlink()
+        return False
+
+
+def _export_audio_file(source: Path | str | None, run_dir: Path) -> Path | None:
+    """Export recorded audio as centered mono MP3, falling back to raw copy on decode error."""
     if source is None:
         return None
     src_path = Path(source)
     if not src_path.is_file() or src_path.stat().st_size == 0:
         return None
 
+    mp3_path = run_dir / "recording.mp3"
+    if src_path.suffix.lower() == ".mp3":
+        if src_path.resolve() != mp3_path.resolve():
+            shutil.copy2(src_path, mp3_path)
+        return mp3_path
+
+    if _transcode_to_mono_mp3(src_path, mp3_path):
+        return mp3_path
+
     suffix = src_path.suffix or ".ogg"
-    dest_path = run_dir / f"recording{suffix}"
-    if src_path.resolve() != dest_path.resolve():
-        shutil.copy2(src_path, dest_path)
-    return dest_path
+    fallback_path = run_dir / f"recording{suffix}"
+    if src_path.resolve() != fallback_path.resolve():
+        shutil.copy2(src_path, fallback_path)
+    return fallback_path
 
 
 def _extract_turns(
@@ -138,7 +198,7 @@ def export_session_recording(
     audio_path: Path | str | None = None,
     audio_started_at: float | None = None,
 ) -> SessionExportResult:
-    """Persist mixed call audio and timestamp-synced session_export.json under runs_dir."""
+    """Persist mono MP3 call audio and timestamp-synced session_export.json under runs_dir."""
     run_dir = runs_dir / state.session_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -159,7 +219,7 @@ def export_session_recording(
     )
 
     source_audio = audio_path if audio_path is not None else report.audio_recording_path
-    copied_audio = _copy_audio_file(source_audio, run_dir)
+    exported_audio = _export_audio_file(source_audio, run_dir)
 
     exported_events = [
         {
@@ -185,7 +245,7 @@ def export_session_recording(
         "ended_at": ended_at,
         "audio_recording_started_at": resolved_audio_started_at,
         "duration_sec": duration_sec,
-        "audio_file": copied_audio.name if copied_audio is not None else None,
+        "audio_file": exported_audio.name if exported_audio is not None else None,
         "topic_summaries": dict(state.topic_summaries),
         "events": exported_events,
         "turns": turns,
@@ -197,6 +257,6 @@ def export_session_recording(
     return SessionExportResult(
         run_dir=run_dir,
         export_json_path=export_json_path,
-        audio_file_path=copied_audio,
+        audio_file_path=exported_audio,
         payload=payload,
     )

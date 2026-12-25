@@ -27,10 +27,10 @@ See [tasks/todo.md](./todo.md) for detailed acceptance criteria, verification st
 - [x] Task 3: Write `prompts.py` and 3-phase `agents.py` (`IntroAgent`, `TechnicalInterviewerAgent`, `WrapUpAgent`) with LiveKit workflow turn tests
 
 ### Checkpoint: Agent Logic & Prompts Review
-- [ ] Walk through `state.py`, `prompts.py`, and `agents.py` together before wiring live audio
+- [x] Walk through `state.py`, `prompts.py`, and `agents.py` together before wiring live audio
 
 ### Phase 3: Live Sarvam + LiveKit Runtime, Recording & Real Session Verification
-- [ ] Task 4: Implement `recording.py` (SessionReport → timestamped transcript/events JSON + local audio copy) with unit tests
+- [x] Task 4: Implement `recording.py` (SessionReport → timestamped transcript/events JSON + local audio copy) with unit tests
 - [ ] Task 5: Wire `server.py` and `__main__.py` (Sarvam STTRealtime/LLM/TTS, `prewarm()`, `RecorderIO`, `on_session_end`), create `docs/code-map.md`, verify live in chat mode via `lk agent debugger`, and hand over for live voice test in `console` / `dev` mode
 
 ### Checkpoint: Module 1 Complete

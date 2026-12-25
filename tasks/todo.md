@@ -85,8 +85,8 @@
 ---
 
 ## Checkpoint: Agent Logic & Prompts Review
-- [ ] All unit and workflow tests pass
-- [ ] Walk through `state.py`, `prompts.py`, and `agents.py` with the user so every prompt & handoff is clear
+- [x] All unit and workflow tests pass
+- [x] Walk through `state.py`, `prompts.py`, and `agents.py` with the user so every prompt & handoff is clear
 
 ---
 
@@ -95,13 +95,13 @@
 **Description:** Build `recording.py` to convert LiveKit's `SessionReport` (`chat_history`, per-message `started_speaking_at`/`stopped_speaking_at`, `audio_recording_path`, `audio_recording_started_at`) plus `InterviewState` events into a clean timestamped `session_export.json` and copy the recorded audio file into `.local_runs/<session_id>/`.
 
 **Acceptance criteria:**
-- [ ] Computes `start_offset_sec` and `end_offset_sec` relative to `audio_recording_started_at` (clamped `>= 0.0`, graceful fallback when metrics are absent).
-- [ ] Copies recorded audio file (when present) and writes pretty-printed `session_export.json` into `.local_runs/<session_id>/`.
-- [ ] Unit tests cover normal multi-turn sessions, missing audio fallback, and offset math accuracy.
+- [x] Computes `start_offset_sec` and `end_offset_sec` relative to `audio_recording_started_at` (clamped `>= 0.0`, graceful fallback when metrics are absent).
+- [x] Copies recorded audio file (when present) and writes pretty-printed `session_export.json` into `.local_runs/<session_id>/`.
+- [x] Unit tests cover normal multi-turn sessions, missing audio fallback, and offset math accuracy.
 
 **Verification:**
-- [ ] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_recording.py -v`
-- [ ] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [x] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_recording.py -v`
+- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
 
 **Dependencies:** Task 2
 

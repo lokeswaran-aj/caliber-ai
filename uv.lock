@@ -323,9 +323,11 @@ dependencies = [
     { name = "alembic" },
     { name = "caliber-shared" },
     { name = "fastapi", extra = ["standard"] },
+    { name = "firecrawl" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
+    { name = "sarvamai" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
@@ -342,9 +344,11 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.1" },
     { name = "caliber-shared", editable = "packages/caliber-shared" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.168.4" },
+    { name = "firecrawl", specifier = ">=4.63.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
+    { name = "sarvamai", specifier = ">=0.1.52" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
 ]
 
@@ -926,6 +930,25 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/51/45/72c2bf5ae3386407009fe51c40e548e41f70181bbe34a6477bb6078be047/fastar-0.12.0-cp315-cp315t-win32.whl", hash = "sha256:39dad3351f1399cd28e2e649b6651299ef857df6c745e598b00b4167dcf93dbc", size = 449932, upload-time = "2026-08-20T09:12:10.589Z" },
     { url = "https://files.pythonhosted.org/packages/7f/74/0adeb47b838c62ebd78bdf11ee2255e6e205ea176f9147978efa022ef855/fastar-0.12.0-cp315-cp315t-win_amd64.whl", hash = "sha256:00cda9a3f11871261a4e77a3b8f0eede85c9730fb7516811bcbcf96a2bb3b75b", size = 482858, upload-time = "2026-08-20T09:11:53.714Z" },
     { url = "https://files.pythonhosted.org/packages/bf/b9/b2ce5a79c57150d36aa8e0514dd65999ea76f091242aba93c403cd20e491/fastar-0.12.0-cp315-cp315t-win_arm64.whl", hash = "sha256:e8e0fb057b5c271f46f3300b539b0d3dab8c8cb2515205a37c818c2f68d16806", size = 458287, upload-time = "2026-08-20T09:11:36.952Z" },
+]
+
+[[package]]
+name = "firecrawl"
+version = "4.63.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "certifi" },
+    { name = "httpx" },
+    { name = "nest-asyncio" },
+    { name = "pydantic" },
+    { name = "python-dotenv" },
+    { name = "requests" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/19/81/208e0c8139d6f4ee11bbe9120549f0533f6feb32e0844de069442f210901/firecrawl-4.63.0.tar.gz", hash = "sha256:da2014eafba1d56a00bc22076491c57c369f80cc96277e34a46d00008a29307c", size = 175747, upload-time = "2026-12-17T16:29:39.29Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/23/91/2532be3787d24c068196fe1c6ad7346d4419122f1c938188f01ecc6264d4/firecrawl-4.63.0-py3-none-any.whl", hash = "sha256:d487030b412c430490a030e9924bcb9a8b38afc1764818ff27151a50c1fddefd", size = 190354, upload-time = "2026-12-17T16:29:37.685Z" },
 ]
 
 [[package]]
@@ -3091,6 +3114,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/68/99/0965ccbdb7243221b33c89b9a7a4fbe58b3097794eeef86bd38afd405b47/ruff-0.17.8-py3-none-win32.whl", hash = "sha256:50575bffb2dca4d030675804713f9530aa96d5051af66311d42e5d791c80fdbe", size = 10031236, upload-time = "2026-12-17T17:07:16.763Z" },
     { url = "https://files.pythonhosted.org/packages/78/5d/dea1523ad4c93242561f12253f1abf8007da8f065670190e1262fc6144a5/ruff-0.17.8-py3-none-win_amd64.whl", hash = "sha256:8113402adfdac5d658656755bc8c56f457d28a9396aa6668c97d14df7f6a46d2", size = 10492674, upload-time = "2026-12-17T17:07:19.532Z" },
     { url = "https://files.pythonhosted.org/packages/e8/96/70da578a24876784bc3f79f4b7a1fa1b62e223d5583df41edd8794b23929/ruff-0.17.8-py3-none-win_arm64.whl", hash = "sha256:905fbc444636ab1625d9344b7a73053224a1012d18341d589cdce69b8f924c04", size = 9975276, upload-time = "2026-12-17T17:07:22.226Z" },
+]
+
+[[package]]
+name = "sarvamai"
+version = "0.1.52"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+    { name = "typing-extensions" },
+    { name = "websockets" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/38/5a/c24784bbc524748957dc08874120a37f685230d74c4fa15a4237e2c361ca/sarvamai-0.1.52.tar.gz", hash = "sha256:5360af6b2c6ff482b1747a2842effd9df24d4227a2de38586f0f2e1de4c7be22", size = 358598, upload-time = "2026-12-21T10:40:40.376Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b2/df/7fc5e1355e0249a12051eaa1fa7bcccda4be33a1d01b710317f8b8bf36d5/sarvamai-0.1.52-py3-none-any.whl", hash = "sha256:810f9d25769ea7261eb4aad6c12fa79d2f68f77a40f35e66b9675fe1c0a6009c", size = 737189, upload-time = "2026-12-21T10:40:38.897Z" },
 ]
 
 [[package]]

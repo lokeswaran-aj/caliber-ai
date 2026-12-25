@@ -242,7 +242,7 @@ def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_
     )
     assert channels == 1
     assert layout == "mono"
-    assert rate == 44_100
+    assert rate == 48_000
     assert duration_sec >= 0.85
     # First half came exclusively from Left channel, second half from Right channel.
     # Both must survive with strong energy in the downmixed mono MP3.
@@ -253,6 +253,8 @@ def test_export_session_recording_syncs_timestamps_topics_and_transcodes_stereo_
     assert saved["session_id"] == "sess-audio-1"
     assert saved["room_name"] == "interview-room-1"
     assert saved["audio_file"] == "recording.mp3"
+    assert saved["final_phase"] == "wrap_up"
+    assert saved["completed"] is True
     assert saved["duration_sec"] == 120.0
     assert saved["topic_summaries"] == {
         "topic-1": "Explained Redis worker decoupling cleanly.",
@@ -453,3 +455,107 @@ async def test_on_session_end_offloads_export_to_worker_thread(
     assert export_thread_ids[0] != event_loop_thread_id
     assert (tmp_path / "runs" / "sess-threaded" / "recording.mp3").is_file()
     assert (tmp_path / "runs" / "sess-threaded" / "session_export.json").is_file()
+
+
+def test_export_writes_json_even_when_fallback_audio_copy_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import shutil
+
+    origin = 1_700_002_000.0
+    state = InterviewState(
+        brief=_sample_brief(),
+        session_id="sess-copy-fail",
+        clock=FakeClock(origin),
+    )
+    corrupt_audio = tmp_path / "corrupt.ogg"
+    corrupt_audio.write_bytes(b"not-valid-ogg")
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copy2", _boom)
+
+    report = SimpleNamespace(
+        job_id="job-copy-fail",
+        room="room-1",
+        chat_history=ChatContext(items=[_make_message("user", "Hello", created_at=origin + 1.0)]),
+        audio_recording_path=corrupt_audio,
+        audio_recording_started_at=origin,
+        started_at=origin,
+        timestamp=origin + 5.0,
+        duration=5.0,
+    )
+
+    result = export_session_recording(report=report, state=state, runs_dir=tmp_path / "runs")
+    assert result.audio_file_path is None
+    assert result.export_json_path.is_file()
+    saved = json.loads(result.export_json_path.read_text(encoding="utf-8"))
+    assert saved["audio_file"] is None
+    assert saved["final_phase"] == "intro"
+    assert saved["completed"] is False
+    assert len(saved["turns"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_on_session_end_closes_local_recorder_and_exports_audio(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caliber_agent import server
+    from caliber_agent.config import AgentSettings
+
+    origin = 1_700_003_000.0
+    state = InterviewState(
+        brief=_sample_brief(),
+        session_id="sess-local-rec",
+        clock=FakeClock(origin),
+    )
+    source_audio = tmp_path / "local-audio.ogg"
+    _write_stereo_ogg(source_audio)
+
+    closed = False
+
+    class _FakeRecorder:
+        output_path = source_audio
+        recording_started_at = origin
+
+        async def aclose(self) -> None:
+            nonlocal closed
+            closed = True
+
+    server._LOCAL_RECORDERS[state.session_id] = _FakeRecorder()  # type: ignore[assignment]
+    monkeypatch.setattr(
+        server,
+        "get_settings",
+        lambda: AgentSettings(_env_file=None, runs_dir=str(tmp_path / "runs")),
+    )
+
+    report = SimpleNamespace(
+        job_id="job-local",
+        room="room-local",
+        chat_history=ChatContext(items=[]),
+        audio_recording_path=None,
+        audio_recording_started_at=None,
+        started_at=origin,
+        timestamp=origin + 12.0,
+        duration=None,
+    )
+    fake_session = SimpleNamespace(userdata=state)
+    fake_ctx = SimpleNamespace(
+        primary_session=fake_session,
+        make_session_report=lambda _session: report,
+    )
+
+    await server.on_session_end(fake_ctx)  # type: ignore[arg-type]
+
+    assert closed is True
+    assert state.session_id not in server._LOCAL_RECORDERS
+    assert (tmp_path / "runs" / "sess-local-rec" / "recording.mp3").is_file()
+    saved = json.loads(
+        (tmp_path / "runs" / "sess-local-rec" / "session_export.json").read_text(encoding="utf-8")
+    )
+    assert saved["audio_file"] == "recording.mp3"
+    assert saved["audio_recording_started_at"] == origin
+    assert saved["duration_sec"] == 12.0

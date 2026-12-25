@@ -6,7 +6,9 @@ and tools needed for its current phase, keeping LLM context small and voice late
 
 from __future__ import annotations
 
-from livekit.agents import Agent, ChatContext, RunContext, function_tool
+from collections.abc import Awaitable, Callable
+
+from livekit.agents import Agent, ChatContext, ChatMessage, RunContext, function_tool
 
 from caliber_agent.prompts import (
     build_intro_instructions,
@@ -19,13 +21,21 @@ from caliber_agent.state import InterviewState
 class IntroAgent(Agent):
     """Phase 1: Brief welcome, format expectations, and handoff into technical probing."""
 
-    def __init__(self, state: InterviewState, chat_ctx: ChatContext | None = None) -> None:
+    def __init__(
+        self,
+        state: InterviewState,
+        chat_ctx: ChatContext | None = None,
+        on_ready: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         super().__init__(
             instructions=build_intro_instructions(state),
             chat_ctx=chat_ctx,
         )
+        self._on_ready = on_ready
 
     async def on_enter(self) -> None:
+        if self._on_ready is not None:
+            await self._on_ready()
         await self.session.generate_reply(
             instructions=(
                 "Greet the candidate warmly in two or three short spoken sentences, mention "
@@ -59,9 +69,12 @@ class TechnicalInterviewerAgent(Agent):
             instructions=build_technical_instructions(state),
             chat_ctx=chat_ctx,
         )
+        self._state = state
+        self._budget_notified_topics: set[str] = set()
+        self._last_advance_speech_handle: object | None = None
 
     async def on_enter(self) -> None:
-        topic = self.session.userdata.current_topic
+        topic = self._state.current_topic
         if topic is None:
             return
         await self.session.generate_reply(
@@ -69,6 +82,31 @@ class TechnicalInterviewerAgent(Agent):
                 f"Transition smoothly in one brief phrase into topic 1 ({topic.title}) and "
                 "ask the opening question naturally in plain speech."
             )
+        )
+
+    async def on_user_turn_completed(
+        self,
+        turn_ctx: ChatContext,
+        new_message: ChatMessage,
+    ) -> None:
+        """Inject a one-time pacing reminder once the active topic exceeds its time budget."""
+        topic = self._state.current_topic
+        if (
+            topic is None
+            or not self._state.is_over_topic_budget
+            or topic.id in self._budget_notified_topics
+        ):
+            return
+
+        self._budget_notified_topics.add(topic.id)
+        elapsed_min = self._state.topic_elapsed_seconds / 60.0
+        turn_ctx.add_message(
+            role="system",
+            content=(
+                f"Pacing notice: ~{elapsed_min:.1f} minutes have elapsed on topic "
+                f"'{topic.title}' (target: {topic.target_minutes} min). Wrap up this topic "
+                "now by calling `advance_topic(outcome_summary)`."
+            ),
         )
 
     @function_tool()
@@ -85,6 +123,14 @@ class TechnicalInterviewerAgent(Agent):
         concepts, remained stuck after nudging, or the topic time budget elapsed.
         Do NOT call this after a single vague answer or an off-topic remark.
         """
+        speech_handle = getattr(context, "speech_handle", None)
+        if speech_handle is not None and speech_handle is self._last_advance_speech_handle:
+            return (
+                "Topic already advanced in this turn. Ask the active topic's opening question "
+                "before calling advance_topic again."
+            )
+        self._last_advance_speech_handle = speech_handle
+
         state = context.userdata
         has_next = state.advance_topic(outcome_summary)
         if not has_next:

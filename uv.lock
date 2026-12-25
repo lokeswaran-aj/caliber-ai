@@ -256,7 +256,9 @@ name = "caliber-agent"
 version = "0.1.0"
 source = { editable = "apps/agent" }
 dependencies = [
+    { name = "av" },
     { name = "livekit-agents", extra = ["sarvam"] },
+    { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "python-dotenv" },
 ]
@@ -270,7 +272,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "av", specifier = ">=19.1.0" },
     { name = "livekit-agents", extras = ["sarvam"], specifier = ">=1.9.7" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
 ]

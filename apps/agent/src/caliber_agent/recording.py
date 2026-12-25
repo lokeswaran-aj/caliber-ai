@@ -27,8 +27,8 @@ _ROLE_TO_SPEAKER = {
     "assistant": "interviewer",
 }
 
-_MP3_SAMPLE_RATE = 44_100
-_MP3_BIT_RATE = 128_000
+_MP3_SAMPLE_RATE = 48_000
+_MP3_BIT_RATE = 64_000
 
 
 class SessionReportLike(Protocol):
@@ -140,7 +140,11 @@ def _export_audio_file(source: Path | str | None, run_dir: Path) -> Path | None:
     suffix = src_path.suffix or ".ogg"
     fallback_path = run_dir / f"recording{suffix}"
     if src_path.resolve() != fallback_path.resolve():
-        shutil.copy2(src_path, fallback_path)
+        try:
+            shutil.copy2(src_path, fallback_path)
+        except OSError as exc:
+            logger.warning("Could not copy fallback audio %s (%s).", src_path.name, exc)
+            return None
     return fallback_path
 
 
@@ -246,6 +250,8 @@ def export_session_recording(
         "audio_recording_started_at": resolved_audio_started_at,
         "duration_sec": duration_sec,
         "audio_file": exported_audio.name if exported_audio is not None else None,
+        "final_phase": state.phase,
+        "completed": state.phase == "wrap_up",
         "topic_summaries": dict(state.topic_summaries),
         "events": exported_events,
         "turns": turns,

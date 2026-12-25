@@ -12,11 +12,13 @@ from dotenv import load_dotenv
 from livekit.agents import (
     AgentServer,
     AgentSession,
+    CloseEvent,
     JobContext,
     cli,
     inference,
     room_io,
 )
+from livekit.agents.voice.recorder_io import RecorderAudioInput, RecorderIO
 from livekit.plugins import sarvam
 
 from caliber_agent.agents import IntroAgent
@@ -31,6 +33,29 @@ load_dotenv(find_workspace_root() / ".env")
 logger = logging.getLogger("caliber_agent")
 
 server = AgentServer()
+_LOCAL_RECORDERS: dict[str, RecorderIO] = {}
+
+
+async def _attach_local_recorder(
+    session: AgentSession[InterviewState],
+    ctx: JobContext,
+) -> None:
+    """Attach a local-only RecorderIO before the first greeting when audio I/O is active.
+
+    Keeps audio recording 100% local (no LiveKit Cloud observability uploads) across `dev`,
+    `start`, `console`, and audio debugger modes while avoiding double-wrapping under
+    `console --record`.
+    """
+    if session.input.audio is None or session.output.audio is None:
+        return
+    if isinstance(session.input.audio, RecorderAudioInput):
+        return
+
+    recorder = RecorderIO(agent_session=session)
+    session.input.audio = recorder.record_input(session.input.audio)
+    session.output.audio = recorder.record_output(session.output.audio)
+    await recorder.start(output_path=ctx.session_directory / "audio.ogg")
+    _LOCAL_RECORDERS[session.userdata.session_id] = recorder
 
 
 def _build_session_id(ctx: JobContext) -> str:
@@ -98,7 +123,8 @@ def build_voice_session(
         tts=tts,
         userdata=state,
         turn_handling={
-            "turn_detection": inference.TurnDetector(),
+            # Pin local v1-mini so dev, console, and self-hosted start behave identically.
+            "turn_detection": inference.TurnDetector(version="v1-mini"),
             "endpointing": {
                 # Give Sarvam STT enough tail time (~0.7-1.0s) to emit its final chunk
                 # even after an 18s hard cut, while waiting up to 3.5s on mid-thought pauses.
@@ -134,7 +160,17 @@ async def on_session_end(ctx: JobContext) -> None:
         return
 
     settings = get_settings()
+    recorder = _LOCAL_RECORDERS.pop(state.session_id, None)
+    if recorder is not None:
+        await recorder.aclose()
+
     report = ctx.make_session_report(session)
+    if recorder is not None and report.audio_recording_path is None:
+        report.audio_recording_path = recorder.output_path
+        report.audio_recording_started_at = recorder.recording_started_at
+        if recorder.recording_started_at is not None:
+            report.duration = report.timestamp - recorder.recording_started_at
+
     result = await asyncio.to_thread(
         export_session_recording,
         report=report,
@@ -184,12 +220,27 @@ async def interview_session(ctx: JobContext) -> None:
         },
     )
 
-    await session.start(
-        agent=IntroAgent(state=state),
-        room=ctx.room,
-        room_options=room_io.RoomOptions(delete_room_on_close=True),
-        record={"audio": True},
-    )
+    @session.on("close")
+    def _on_session_close(ev: CloseEvent) -> None:
+        # Ensure `console` (which has no room to delete) exits cleanly after `end_interview`.
+        ctx.shutdown(reason=ev.reason.value)
+
+    try:
+        await session.start(
+            agent=IntroAgent(
+                state=state,
+                on_ready=lambda: _attach_local_recorder(session, ctx),
+            ),
+            room=ctx.room,
+            room_options=room_io.RoomOptions(delete_room_on_close=True),
+            # Disable SDK Cloud observability uploads; local RecorderIO captures audio directly.
+            record=False,
+        )
+    except BaseException:
+        recorder = _LOCAL_RECORDERS.pop(state.session_id, None)
+        if recorder is not None:
+            await recorder.aclose()
+        raise
 
 
 def main() -> None:

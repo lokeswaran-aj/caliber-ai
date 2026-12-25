@@ -130,10 +130,33 @@ def test_load_interview_brief_reads_valid_json_file(tmp_path: Path) -> None:
 
 def test_load_interview_brief_raises_on_corrupt_json_file(tmp_path: Path) -> None:
     broken = tmp_path / "broken.json"
-    broken.write_text(json.dumps({"brief_id": "broken", "topics": []}), encoding="utf-8")
+    broken.write_text(
+        json.dumps(
+            {
+                "brief_id": "broken",
+                "candidate_name": "Secret Candidate PII",
+                "topics": [],
+            }
+        ),
+        encoding="utf-8",
+    )
 
-    with pytest.raises(ValueError, match="Invalid interview fixture"):
+    with pytest.raises(ValueError, match="Invalid interview fixture") as exc_info:
         load_interview_brief(broken)
+    assert "Secret Candidate PII" not in str(exc_info.value)
+
+
+def test_brief_validates_sarvam_keyterm_bounds() -> None:
+    base = _sample_brief().model_dump()
+
+    cleaned = InterviewBrief.model_validate({**base, "keyterms": ["  FastAPI  ", "Redis"]})
+    assert cleaned.keyterms == ["FastAPI", "Redis"]
+
+    with pytest.raises(ValidationError):
+        InterviewBrief.model_validate({**base, "keyterms": ["   "]})
+
+    with pytest.raises(ValidationError):
+        InterviewBrief.model_validate({**base, "keyterms": ["x" * 65]})
 
 
 def test_state_progresses_intro_to_topics_to_wrap_up() -> None:
@@ -265,6 +288,8 @@ async def test_build_voice_session_wires_verified_sarvam_and_livekit_models(
         assert session.vad is not None and session.vad.model == "silero"
         assert session.vad._opts.activation_threshold == 0.65
         assert session.vad._opts.min_speech_duration == 0.15
+        assert session.turn_detection is not None
+        assert session.turn_detection.model == "turn-detector-v1-mini"
         assert session.options.interruption["min_words"] == 2
     finally:
         await session.aclose()

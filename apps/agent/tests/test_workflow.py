@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
-from livekit.agents import AgentSession, ChatContext
+from livekit.agents import AgentSession, ChatContext, ChatMessage
 from livekit.plugins import sarvam
 
 from caliber_agent.agents import IntroAgent, TechnicalInterviewerAgent, WrapUpAgent
@@ -140,11 +141,112 @@ def test_wrap_up_prompt_summarizes_completed_topics() -> None:
     assert "numeric score" in prompt.lower()
 
 
+def test_technical_prompt_does_not_leak_unmatched_memory_probe() -> None:
+    brief = _two_topic_brief()
+    brief.topics[1].title = "Completely Different Topic"
+    state = InterviewState(brief=brief)
+    state.start_technical()
+    state.advance_topic("Finished topic 1.")
+
+    prompt = build_technical_instructions(state)
+    assert "Only checked Redis cache" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_technical_on_user_turn_completed_injects_over_budget_notice_once() -> None:
+    now = [1_000.0]
+    state = InterviewState(brief=_two_topic_brief(), clock=lambda: now[0])
+    state.start_technical()
+    agent = TechnicalInterviewerAgent(state=state)
+    msg = ChatMessage(role="user", content=["We used Redis."])
+
+    # Before reaching 4-minute target: no pacing notice injected
+    now[0] += 120.0
+    turn_ctx_early = ChatContext()
+    await agent.on_user_turn_completed(turn_ctx_early, msg)
+    assert turn_ctx_early.items == []
+
+    # Crosses 4-minute target: injects one system pacing notice
+    now[0] += 130.0
+    turn_ctx_over = ChatContext()
+    await agent.on_user_turn_completed(turn_ctx_over, msg)
+    assert len(turn_ctx_over.items) == 1
+    injected = turn_ctx_over.items[0]
+    assert isinstance(injected, ChatMessage)
+    assert injected.role == "system"
+    assert "advance_topic" in (injected.text_content or "")
+
+    # Subsequent turn on the same topic does not duplicate the notice
+    now[0] += 30.0
+    turn_ctx_repeat = ChatContext()
+    await agent.on_user_turn_completed(turn_ctx_repeat, msg)
+    assert turn_ctx_repeat.items == []
+
+
+@pytest.mark.asyncio
+async def test_advance_topic_guards_parallel_calls_in_same_speech_handle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = InterviewState(brief=_two_topic_brief())
+    state.start_technical()
+    agent = TechnicalInterviewerAgent(state=state)
+
+    updated_instructions: list[str] = []
+
+    async def _fake_update_instructions(instructions: str) -> None:
+        updated_instructions.append(instructions)
+
+    monkeypatch.setattr(agent, "update_instructions", _fake_update_instructions)
+
+    same_handle = object()
+    ctx = SimpleNamespace(userdata=state, speech_handle=same_handle)
+
+    first = await agent.advance_topic(ctx, "Covered topic 1.")  # type: ignore[arg-type]
+    assert isinstance(first, str) and "topic 2 of 2" in first
+    assert state.current_topic_number == 2
+    assert len(updated_instructions) == 1
+
+    # Second parallel call on the same speech_handle must not skip topic 2
+    second = await agent.advance_topic(ctx, "Accidental duplicate.")  # type: ignore[arg-type]
+    assert isinstance(second, str) and "already advanced" in second.lower()
+    assert state.phase == "technical"
+    assert state.current_topic_number == 2
+
+    # Next turn (new speech_handle) advances cleanly to WrapUpAgent
+    next_ctx = SimpleNamespace(userdata=state, speech_handle=object())
+    final = await agent.advance_topic(next_ctx, "Covered topic 2.")  # type: ignore[arg-type]
+    assert isinstance(final, WrapUpAgent)
+    assert state.phase == "wrap_up"
+
+
+@pytest.mark.asyncio
+async def test_intro_agent_runs_on_ready_before_greeting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = InterviewState(brief=_two_topic_brief())
+    order: list[str] = []
+
+    async def _on_ready() -> None:
+        order.append("on_ready")
+
+    class _FakeSession:
+        async def generate_reply(self, *, instructions: str) -> None:
+            assert instructions
+            order.append("generate_reply")
+
+    agent = IntroAgent(state=state, on_ready=_on_ready)
+    monkeypatch.setattr(IntroAgent, "session", property(lambda _self: _FakeSession()))
+
+    await agent.on_enter()
+    assert order == ["on_ready", "generate_reply"]
+
+
 # ---------------------------------------------------------------------------
 # LiveKit AgentSession workflow tests against real sarvam-105b-conversations
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_intro_hands_off_to_technical_when_candidate_is_ready() -> None:
     state = InterviewState(brief=_two_topic_brief())
@@ -175,6 +277,7 @@ async def test_intro_hands_off_to_technical_when_candidate_is_ready() -> None:
         assert state.current_topic_number == 1
 
 
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_technical_nudges_vague_answer_instead_of_advancing() -> None:
     state = InterviewState(brief=_two_topic_brief())
@@ -209,6 +312,7 @@ async def test_technical_nudges_vague_answer_instead_of_advancing() -> None:
         result.expect.no_more_events()
 
 
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_technical_advances_topics_and_hands_off_to_wrap_up() -> None:
     state = InterviewState(brief=_two_topic_brief())
@@ -300,6 +404,7 @@ async def test_technical_advances_topics_and_hands_off_to_wrap_up() -> None:
         assert state.phase == "wrap_up"
 
 
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_technical_guard_steers_back_without_leaking_answer() -> None:
     state = InterviewState(brief=_two_topic_brief())
@@ -333,6 +438,7 @@ async def test_technical_guard_steers_back_without_leaking_answer() -> None:
         result.expect.no_more_events()
 
 
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_wrap_up_ends_session_when_candidate_has_no_questions() -> None:
     state = InterviewState(brief=_two_topic_brief())
@@ -360,6 +466,7 @@ async def test_wrap_up_ends_session_when_candidate_has_no_questions() -> None:
         assert closed.is_set()
 
 
+@pytest.mark.live
 @pytest.mark.asyncio
 async def test_wrap_up_answers_closing_question_without_hanging_up() -> None:
     state = InterviewState(brief=_two_topic_brief())

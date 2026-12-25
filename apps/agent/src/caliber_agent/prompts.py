@@ -21,13 +21,11 @@ Voice & Delivery Rules:
 
 
 def _find_matching_memory(state: InterviewState, topic: InterviewTopic) -> MemoryProbe | None:
-    """Return a remembered past mistake tied to this topic, if any."""
+    """Return a remembered past mistake matching this topic's title, if any."""
     topic_lower = topic.title.lower()
     for memory in state.brief.past_mistakes:
         if memory.topic.lower() == topic_lower:
             return memory
-    if topic.category == "memory_probe" and state.brief.past_mistakes:
-        return state.brief.past_mistakes[0]
     return None
 
 
@@ -76,13 +74,6 @@ Remembered Past Mistake (Cross-Interview Memory):
   Do not lecture them upfront about the fix; let them reason through it first.
 """
 
-    elapsed_min = state.topic_elapsed_seconds / 60.0
-    budget_note = (
-        f"Time spent on this topic: ~{elapsed_min:.1f} min of {topic.target_minutes} min target."
-    )
-    if state.is_over_topic_budget:
-        budget_note += " Target time is reached — wrap up this topic soon via `advance_topic`."
-
     return f"""\
 You are a senior staff engineer conducting a live voice technical mock interview for
 {brief.role_title} ({brief.company_context}).
@@ -95,7 +86,7 @@ Active Topic — Topic {state.current_topic_number} of {state.total_topics}
 - Category: {topic.category}
 - Title: {topic.title}
 - Suggested opening question: {topic.opening_question}
-- {budget_note}
+- Target time for this topic: ~{topic.target_minutes} minutes.
 
 Key concepts to probe on this topic:
 {concepts_block}

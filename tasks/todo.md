@@ -64,14 +64,14 @@
 **Description:** Write crisp, voice-native interviewer prompts (`prompts.py`) encoding calibrated senior-engineer nudging behavior (short spoken turns, no spoken markdown, push past vague answers, probe remembered past mistakes) and implement `IntroAgent`, `TechnicalInterviewerAgent` (with `advance_topic` refreshing per-topic instructions), and `WrapUpAgent` (`agents.py`), verified by automated LiveKit agent tests.
 
 **Acceptance criteria:**
-- [ ] `prompts.py` exposes readable, well-structured prompt builders for Intro, Technical (scoped to the active topic + nudging playbook + optional memory probe), and WrapUp.
-- [ ] `IntroAgent` hands off to `TechnicalInterviewerAgent` via `start_technical_round`.
-- [ ] `TechnicalInterviewerAgent.advance_topic` updates `InterviewState`, refreshes instructions to the next topic, and hands off to `WrapUpAgent` after the final topic.
-- [ ] Automated tests verify handoffs, instruction updates, and an off-topic/guard path.
+- [x] `prompts.py` exposes readable, well-structured prompt builders for Intro, Technical (scoped to the active topic + nudging playbook + optional memory probe), and WrapUp.
+- [x] `IntroAgent` hands off to `TechnicalInterviewerAgent` via `start_technical_round`.
+- [x] `TechnicalInterviewerAgent.advance_topic` updates `InterviewState`, refreshes instructions to the next topic, and hands off to `WrapUpAgent` after the final topic.
+- [x] Automated tests verify handoffs, instruction updates, and an off-topic/guard path.
 
 **Verification:**
-- [ ] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_workflow.py -v`
-- [ ] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
+- [x] Tests pass: `uv run --package caliber-agent pytest apps/agent/tests/test_workflow.py -v`
+- [x] Lint clean: `uv run --package caliber-agent ruff check apps/agent/`
 
 **Dependencies:** Task 2
 

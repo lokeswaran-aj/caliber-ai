@@ -9,11 +9,21 @@ const globalForPg = globalThis as typeof globalThis & {
   __caliberAuthPool?: Pool;
 };
 
-const pool =
-  globalForPg.__caliberAuthPool ??
-  new Pool({
-    connectionString: process.env.DATABASE_URL,
+function createAuthPool(): Pool {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error(
+      "DATABASE_URL is not set. Copy .env.example to .env and configure PostgreSQL.",
+    );
+  }
+  const pool = new Pool({ connectionString });
+  pool.on("error", (err) => {
+    console.error("Unexpected PostgreSQL pool error:", err);
   });
+  return pool;
+}
+
+const pool = globalForPg.__caliberAuthPool ?? createAuthPool();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPg.__caliberAuthPool = pool;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from functools import lru_cache
 from typing import Annotated
@@ -9,7 +10,7 @@ from typing import Annotated
 import jwt
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt import PyJWKClient, PyJWKClientConnectionError, PyJWTError
+from jwt import PyJWKClient, PyJWKClientConnectionError, PyJWKSetError, PyJWTError
 from pydantic import BaseModel
 
 from caliber_api.config import get_settings
@@ -69,7 +70,7 @@ def get_current_user(
             audience=settings.better_auth_url,
             options={"require": ["exp", "iss", "aud", "sub"]},
         )
-    except PyJWKClientConnectionError as exc:
+    except (PyJWKClientConnectionError, PyJWKSetError, json.JSONDecodeError) as exc:
         logger.warning(
             "Failed to fetch Better Auth JWKS from %s: %s", settings.resolved_jwks_url, exc
         )

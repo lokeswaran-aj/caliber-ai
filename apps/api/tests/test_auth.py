@@ -183,12 +183,14 @@ async def test_me_rejects_invalid_claims(
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
 
 
-async def test_me_rejects_missing_sub_claim(
+@pytest.mark.parametrize("missing_claim", ["exp", "sub", "iss", "aud"])
+async def test_me_rejects_missing_required_claims(
     api_client: httpx.AsyncClient,
     jwks_env: tuple[Ed25519PrivateKey, dict[str, Any]],
+    missing_claim: str,
 ) -> None:
     private_key, _ = jwks_env
-    token = _sign_token(private_key, omit={"sub"})
+    token = _sign_token(private_key, omit={missing_claim})
 
     response = await api_client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
 
@@ -222,6 +224,43 @@ async def test_me_returns_503_when_jwks_endpoint_is_unreachable(
 
     get_jwk_client.cache_clear()
     monkeypatch.setattr(PyJWKClient, "fetch_data", _connection_failed)
+
+    response = await api_client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+
+async def test_me_returns_503_when_jwks_returns_empty_keyset(
+    api_client: httpx.AsyncClient,
+    jwks_env: tuple[Ed25519PrivateKey, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    private_key, _ = jwks_env
+    token = _sign_token(private_key)
+
+    get_jwk_client.cache_clear()
+    monkeypatch.setattr(PyJWKClient, "fetch_data", lambda _self: {"keys": []})
+
+    response = await api_client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+
+async def test_me_returns_503_when_jwks_returns_non_json(
+    api_client: httpx.AsyncClient,
+    jwks_env: tuple[Ed25519PrivateKey, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    private_key, _ = jwks_env
+    token = _sign_token(private_key)
+
+    def _invalid_json(_self: PyJWKClient) -> dict[str, Any]:
+        raise json.JSONDecodeError("Expecting value", "<html>502</html>", 0)
+
+    get_jwk_client.cache_clear()
+    monkeypatch.setattr(PyJWKClient, "fetch_data", _invalid_json)
 
     response = await api_client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
 

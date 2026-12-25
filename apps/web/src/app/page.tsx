@@ -1,7 +1,5 @@
 import { BrandMark } from "@/components/brand-mark";
-import { auth } from "@/lib/auth";
 import { buttonVariants } from "@heroui/styles";
-import { headers } from "next/headers";
 import Link from "next/link";
 
 const WORKFLOW_STEPS = [
@@ -25,40 +23,25 @@ const WORKFLOW_STEPS = [
   },
 ] as const;
 
-export default async function HomePage() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
+export default function HomePage() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="border-b border-separator bg-surface/80 backdrop-blur-sm">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
           <BrandMark />
           <nav aria-label="Account navigation" className="flex items-center gap-2">
-            {session ? (
-              <Link
-                href="/dashboard"
-                className={buttonVariants({ variant: "primary", size: "sm" })}
-              >
-                Open dashboard
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/sign-in"
-                  className={buttonVariants({ variant: "ghost", size: "sm" })}
-                >
-                  Sign in
-                </Link>
-                <Link
-                  href="/sign-up"
-                  className={buttonVariants({ variant: "primary", size: "sm" })}
-                >
-                  Create account
-                </Link>
-              </>
-            )}
+            <Link
+              href="/sign-in"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/sign-up"
+              className={buttonVariants({ variant: "primary", size: "sm" })}
+            >
+              Create account
+            </Link>
           </nav>
         </div>
       </header>
@@ -78,29 +61,18 @@ export default async function HomePage() {
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            {session ? (
-              <Link
-                href="/dashboard"
-                className={buttonVariants({ variant: "primary", size: "lg" })}
-              >
-                Go to dashboard
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/sign-up"
-                  className={buttonVariants({ variant: "primary", size: "lg" })}
-                >
-                  Start practicing
-                </Link>
-                <Link
-                  href="/sign-in"
-                  className={buttonVariants({ variant: "outline", size: "lg" })}
-                >
-                  Sign in to your account
-                </Link>
-              </>
-            )}
+            <Link
+              href="/sign-up"
+              className={buttonVariants({ variant: "primary", size: "lg" })}
+            >
+              Start practicing
+            </Link>
+            <Link
+              href="/sign-in"
+              className={buttonVariants({ variant: "outline", size: "lg" })}
+            >
+              Sign in to your account
+            </Link>
           </div>
         </section>
 

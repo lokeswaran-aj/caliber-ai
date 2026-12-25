@@ -60,23 +60,22 @@ export function BackendVerificationCard() {
     <Card className="lg:col-span-7">
       <Card.Header className="flex-row items-start justify-between gap-3">
         <div>
-          <Card.Title>FastAPI Identity Verification</Card.Title>
+          <Card.Title>Workspace Connection</Card.Title>
           <Card.Description>
-            Live EdDSA JWT verification against{" "}
-            <code className="font-mono text-xs">GET /api/me</code>
+            Live account verification with the Caliber AI service
           </Card.Description>
         </div>
         {apiStatus.state === "verified" ? (
           <Chip color="success" variant="soft" size="sm">
-            200 OK
+            Connected
           </Chip>
         ) : apiStatus.state === "error" ? (
           <Chip color="danger" variant="soft" size="sm">
-            {apiStatus.code}
+            Unavailable
           </Chip>
         ) : (
           <Chip color="default" variant="soft" size="sm">
-            Verifying
+            Checking
           </Chip>
         )}
       </Card.Header>
@@ -87,7 +86,7 @@ export function BackendVerificationCard() {
             className="space-y-3 py-1"
             role="status"
             aria-busy="true"
-            aria-label="Verifying backend token"
+            aria-label="Checking workspace connection"
           >
             <Skeleton className="h-4 w-3/4 rounded" />
             <Skeleton className="h-4 w-2/3 rounded" />
@@ -97,28 +96,26 @@ export function BackendVerificationCard() {
           <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Title>Backend verification failed</Alert.Title>
+              <Alert.Title>Unable to verify account</Alert.Title>
               <Alert.Description>{apiStatus.message}</Alert.Description>
             </Alert.Content>
           </Alert>
         ) : (
           <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
             <div className="rounded-lg bg-surface-secondary p-3 sm:col-span-2">
-              <dt className="text-xs font-medium text-muted">
-                Verified User ID
-              </dt>
+              <dt className="text-xs font-medium text-muted">Account ID</dt>
               <dd className="mt-1 break-all font-mono text-xs text-foreground">
                 {apiStatus.data.user_id}
               </dd>
             </div>
             <div className="rounded-lg bg-surface-secondary p-3">
-              <dt className="text-xs font-medium text-muted">Verified Email</dt>
+              <dt className="text-xs font-medium text-muted">Email</dt>
               <dd className="mt-1 truncate text-foreground">
                 {apiStatus.data.email ?? "—"}
               </dd>
             </div>
             <div className="rounded-lg bg-surface-secondary p-3">
-              <dt className="text-xs font-medium text-muted">Verified Name</dt>
+              <dt className="text-xs font-medium text-muted">Name</dt>
               <dd className="mt-1 truncate text-foreground">
                 {apiStatus.data.name ?? "—"}
               </dd>
@@ -134,9 +131,7 @@ export function BackendVerificationCard() {
           isDisabled={apiStatus.state === "loading"}
           onPress={handleRetry}
         >
-          {apiStatus.state === "error"
-            ? "Retry verification"
-            : "Re-verify token"}
+          {apiStatus.state === "error" ? "Try again" : "Refresh status"}
         </Button>
       </Card.Footer>
     </Card>

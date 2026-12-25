@@ -56,9 +56,8 @@ export function SignInForm() {
       });
 
       if (error) {
-        setFormError(
-          error.message ?? "Invalid email or password. Please try again.",
-        );
+        setFormError(error.message ?? "Could not sign in. Please try again.");
+        setIsSubmitting(false);
         return;
       }
 
@@ -66,13 +65,13 @@ export function SignInForm() {
       router.refresh();
     } catch {
       setFormError("Unable to reach the authentication server. Try again.");
-    } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
     <Form
+      method="post"
       className="flex flex-col gap-4"
       onSubmit={handleSubmit}
       validationBehavior="aria"

@@ -131,11 +131,12 @@ def register_error_handlers(app: FastAPI) -> None:
         _request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
+        details = [{key: err[key] for key in ("loc", "msg", "type")} for err in exc.errors()]
         return JSONResponse(
             status_code=422,
             content=build_error_payload(
                 "VALIDATION_ERROR",
                 "Request validation failed.",
-                details=exc.errors(),
+                details=details,
             ),
         )

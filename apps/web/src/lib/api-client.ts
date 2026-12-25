@@ -66,7 +66,7 @@ export async function apiFetch<T>(
       throw err;
     }
     throw new ApiClientError(
-      `Could not reach API server at ${API_BASE_URL}. Confirm FastAPI is running.`,
+      "Could not connect to the service. Please try again in a moment.",
       0,
       "NETWORK_ERROR",
     );

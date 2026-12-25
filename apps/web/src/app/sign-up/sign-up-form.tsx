@@ -69,6 +69,7 @@ export function SignUpForm() {
         setFormError(
           error.message ?? "Could not create your account. Please try again.",
         );
+        setIsSubmitting(false);
         return;
       }
 
@@ -76,13 +77,13 @@ export function SignUpForm() {
       router.refresh();
     } catch {
       setFormError("Unable to reach the authentication server. Try again.");
-    } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
     <Form
+      method="post"
       className="flex flex-col gap-4"
       onSubmit={handleSubmit}
       validationBehavior="aria"

@@ -98,44 +98,50 @@ export function DashboardClient({ user }: DashboardClientProps) {
           </Chip>
         </section>
 
-        <section
-          aria-label="Account and backend verification"
-          className="grid grid-cols-1 gap-6 lg:grid-cols-12"
-        >
-          <BackendVerificationCard />
+        <section aria-labelledby="account-overview-heading" className="space-y-4">
+          <h2
+            id="account-overview-heading"
+            className="text-sm font-medium uppercase tracking-wider text-muted"
+          >
+            Account &amp; Service Status
+          </h2>
 
-          <Card className="lg:col-span-5">
-            <Card.Header>
-              <Card.Title>Account Session</Card.Title>
-              <Card.Description>
-                Server-verified Better Auth session details
-              </Card.Description>
-            </Card.Header>
-            <Card.Content>
-              <dl className="space-y-3 text-sm">
-                <div>
-                  <dt className="text-xs font-medium text-muted">Name</dt>
-                  <dd className="mt-0.5 font-medium text-foreground">
-                    {user.name}
-                  </dd>
-                </div>
-                <Separator />
-                <div>
-                  <dt className="text-xs font-medium text-muted">Email</dt>
-                  <dd className="mt-0.5 text-foreground">{user.email}</dd>
-                </div>
-                <Separator />
-                <div>
-                  <dt className="text-xs font-medium text-muted">
-                    Session User ID
-                  </dt>
-                  <dd className="mt-0.5 break-all font-mono text-xs text-muted">
-                    {user.id}
-                  </dd>
-                </div>
-              </dl>
-            </Card.Content>
-          </Card>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <BackendVerificationCard />
+
+            <Card className="lg:col-span-5">
+              <Card.Header>
+                <Card.Title>Account Profile</Card.Title>
+                <Card.Description>
+                  Your active signed-in session
+                </Card.Description>
+              </Card.Header>
+              <Card.Content>
+                <dl className="space-y-3 text-sm">
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Name</dt>
+                    <dd className="mt-0.5 font-medium text-foreground">
+                      {user.name}
+                    </dd>
+                  </div>
+                  <Separator />
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Email</dt>
+                    <dd className="mt-0.5 text-foreground">{user.email}</dd>
+                  </div>
+                  <Separator />
+                  <div>
+                    <dt className="text-xs font-medium text-muted">
+                      Account ID
+                    </dt>
+                    <dd className="mt-0.5 break-all font-mono text-xs text-muted">
+                      {user.id}
+                    </dd>
+                  </div>
+                </dl>
+              </Card.Content>
+            </Card>
+          </div>
         </section>
 
         <section aria-labelledby="roadmap-heading" className="space-y-4">
@@ -151,7 +157,7 @@ export function DashboardClient({ user }: DashboardClientProps) {
               <Card.Header className="flex-row items-center justify-between gap-2">
                 <Card.Title>Resume &amp; Job Description</Card.Title>
                 <Chip color="default" variant="soft" size="sm">
-                  Next: Module 3
+                  Coming soon
                 </Chip>
               </Card.Header>
               <Card.Content>
@@ -166,13 +172,13 @@ export function DashboardClient({ user }: DashboardClientProps) {
               <Card.Header className="flex-row items-center justify-between gap-2">
                 <Card.Title>Live Voice Interview Room</Card.Title>
                 <Chip color="default" variant="soft" size="sm">
-                  Module 4
+                  Coming soon
                 </Chip>
               </Card.Header>
               <Card.Content>
                 <p className="text-sm leading-relaxed text-muted">
-                  Connect directly to the real-time voice interviewer over
-                  LiveKit once your interview brief is prepared.
+                  Connect directly to the real-time voice interviewer once your
+                  interview brief is prepared.
                 </p>
               </Card.Content>
             </Card>

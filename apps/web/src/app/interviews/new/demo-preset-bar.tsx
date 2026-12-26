@@ -125,7 +125,7 @@ export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
           aria-live="polite"
           className="mt-2 text-xs font-medium text-success"
         >
-          Loaded {appliedLabel}. Ready to plan your interview below.
+          Loaded {appliedLabel}. Click Next: Job description below to continue.
         </p>
       ) : null}
 

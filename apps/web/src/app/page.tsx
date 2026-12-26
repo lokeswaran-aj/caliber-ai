@@ -1,111 +1,132 @@
 import { BrandMark } from "@/components/brand-mark";
+import { HotSeatHeroPhoto } from "@/components/hot-seat-photo";
+import { RoundDemo } from "@/components/round-demo";
 import { buttonVariants } from "@heroui/styles";
 import Link from "next/link";
 
-const WORKFLOW_STEPS = [
-  {
-    step: "01",
-    title: "Resume & role intake",
-    detail:
-      "Ground every interview round in the projects you actually shipped and the role requirements you are targeting.",
-  },
-  {
-    step: "02",
-    title: "Live voice interview",
-    detail:
-      "Answer natural, adaptive follow-up questions with real-time turn-taking over a low-latency voice room.",
-  },
-  {
-    step: "03",
-    title: "Evidence-backed review",
-    detail:
-      "Inspect structured dimension scores, concrete transcript quotes, and targeted areas to tighten before the real loop.",
-  },
-] as const;
+const CONTAINER = "mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10";
+const LARGE_CTA = `${buttonVariants({ variant: "primary", size: "lg" })} keyboard-focus h-12 px-6 md:h-12`;
 
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="border-b border-separator bg-surface/80 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
-          <BrandMark />
-          <nav aria-label="Account navigation" className="flex items-center gap-2">
-            <Link
-              href="/sign-in"
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/sign-up"
-              className={buttonVariants({ variant: "primary", size: "sm" })}
-            >
-              Create account
-            </Link>
-          </nav>
+    <div className="flex min-h-dvh flex-col bg-background">
+      <div className="relative isolate flex min-h-[46rem] flex-col overflow-hidden bg-sky md:min-h-[min(54rem,92dvh)]">
+        <div className="absolute inset-0 -z-10">
+          <HotSeatHeroPhoto />
         </div>
-      </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-14 sm:px-6 sm:py-20">
-        <section className="max-w-2xl">
-          <p className="text-xs font-medium uppercase tracking-widest text-muted">
-            Technical Interview Studio
-          </p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-foreground sm:text-5xl sm:leading-[1.1]">
-            Practice technical interviews grounded in your actual work.
-          </h1>
-          <p className="mt-5 text-base leading-relaxed text-muted sm:text-lg">
-            Caliber AI pairs your resume and target job description with a live
-            voice interviewer that probes architectural decisions, trade-offs,
-            and debugging depth—just like a real hiring bar.
-          </p>
-
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link
-              href="/sign-up"
-              className={buttonVariants({ variant: "primary", size: "lg" })}
-            >
-              Start practicing
-            </Link>
-            <Link
-              href="/sign-in"
-              className={buttonVariants({ variant: "outline", size: "lg" })}
-            >
-              Sign in to your account
-            </Link>
-          </div>
-        </section>
-
-        <section
-          aria-labelledby="how-it-works-heading"
-          className="mt-16 border-t border-separator pt-10"
-        >
-          <h2
-            id="how-it-works-heading"
-            className="text-sm font-medium uppercase tracking-wider text-muted"
+        <header className={`${CONTAINER} flex h-20 items-center justify-between`}>
+          <BrandMark />
+          <Link
+            href="/sign-in"
+            className="keyboard-focus text-link inline-flex min-h-11 items-center rounded-lg px-2 font-medium"
           >
-            How a session works
-          </h2>
-          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
-            {WORKFLOW_STEPS.map((item) => (
-              <article
-                key={item.step}
-                className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-5"
-              >
-                <span className="font-mono text-xs font-medium text-muted">
-                  {item.step}
-                </span>
-                <h3 className="text-base font-semibold text-foreground">
-                  {item.title}
-                </h3>
-                <p className="text-sm leading-relaxed text-muted">
-                  {item.detail}
-                </p>
-              </article>
-            ))}
+            Sign in
+          </Link>
+        </header>
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={`${CONTAINER} pt-6 focus:outline-none md:pt-[9vh]`}
+        >
+          <h1 className="type-display max-w-[11ch] text-[2.875rem] md:text-7xl lg:text-[5.5rem]">
+            Take the hot seat before it counts.
+          </h1>
+          <p className="mt-5 max-w-[34ch] text-pretty text-lg leading-snug md:mt-7 md:max-w-[40ch] md:text-xl">
+            Give Caliber your resume and a job posting. It plans a timed
+            technical interview around both.
+          </p>
+          <Link href="/sign-up" className={`${LARGE_CTA} mt-7 md:mt-9`}>
+            Plan my first round
+          </Link>
+        </main>
+      </div>
+
+      <section
+        aria-labelledby="example-heading"
+        className={`${CONTAINER} py-20 md:py-32`}
+      >
+        <h2
+          id="example-heading"
+          className="type-display max-w-[18ch] text-4xl md:text-6xl"
+        >
+          Fifteen minutes, planned to the minute.
+        </h2>
+        <p className="mt-5 max-w-[56ch] text-pretty text-lg text-muted">
+          This is an example round for a full-stack AI engineer. Every block is
+          a topic, drawn to the time it gets. Pick one to see the opening
+          question.
+        </p>
+        <div className="mt-10 md:mt-14">
+          <RoundDemo />
+        </div>
+      </section>
+
+      <section
+        aria-label="Where the questions come from"
+        className="grid md:grid-cols-2"
+      >
+        <div className="bg-from-resume px-4 py-16 text-from-resume-ink sm:px-6 md:py-28 lg:px-10">
+          <div className="max-w-140 md:ml-auto">
+            <h2 className="type-display text-4xl md:text-5xl">
+              Your resume gets questioned.
+            </h2>
+            <p className="mt-5 max-w-[44ch] text-pretty text-lg">
+              Caliber reads the roles and projects in your PDF, then asks about
+              the systems you built and the trade-offs you made. You check what
+              it read before you plan a round.
+            </p>
           </div>
-        </section>
-      </main>
+        </div>
+        <div className="bg-from-role px-4 py-16 text-from-role-ink sm:px-6 md:py-28 lg:px-10">
+          <div className="max-w-140">
+            <h2 className="type-display text-4xl md:text-5xl">
+              The job sets the bar.
+            </h2>
+            <p className="mt-5 max-w-[44ch] text-pretty text-lg">
+              Paste a posting link, upload a PDF, or drop in the text. The
+              skills and responsibilities it lists become the rest of your
+              round. No posting yet? Start with a sample role.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="close-heading"
+        className="bg-tomato text-foreground"
+      >
+        <div
+          className={`${CONTAINER} flex flex-col items-start gap-8 py-20 md:flex-row md:items-end md:justify-between md:py-28`}
+        >
+          <div>
+            <h2
+              id="close-heading"
+              className="type-display max-w-[14ch] text-5xl md:text-7xl"
+            >
+              Go on, have a seat.
+            </h2>
+            <p className="mt-5 max-w-[46ch] text-pretty text-lg">
+              Interview plans are ready to use today. Live voice rounds with an
+              AI interviewer come next, and they will run on the same plan.
+            </p>
+          </div>
+          <Link href="/sign-up" className={`${LARGE_CTA} shrink-0`}>
+            Create an account
+          </Link>
+        </div>
+      </section>
+
+      <footer
+        className={`${CONTAINER} flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-8 text-sm text-muted`}
+      >
+        <BrandMark />
+        <p className="max-w-[60ch] text-pretty">
+          Your resumes and job descriptions stay in your account, and you can
+          delete them at any time.
+        </p>
+      </footer>
     </div>
   );
 }

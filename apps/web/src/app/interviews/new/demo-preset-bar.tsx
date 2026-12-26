@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import { getApiErrorMessage } from "@/lib/api-client";
 import {
   applyDemoPreset,
@@ -7,7 +8,7 @@ import {
   intakeQueryKeys,
   listDemoPresets,
 } from "@/lib/intake-api";
-import { Alert, Button, Card, Chip, Skeleton, Spinner } from "@heroui/react";
+import { Alert, Button, Skeleton } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -17,8 +18,8 @@ export interface DemoPresetBarProps {
 
 export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
   const queryClient = useQueryClient();
-  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const [appliedLabel, setAppliedLabel] = useState<string | null>(null);
 
   const presetsQuery = useQuery({
     queryKey: intakeQueryKeys.demoPresets(),
@@ -26,20 +27,19 @@ export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
   });
 
   const applyMutation = useMutation({
-    mutationFn: async (presetId: string) => {
-      setActivePresetId(presetId);
+    mutationFn: async (preset: { id: string; label: string }) => {
       setApplyError(null);
-      return applyDemoPreset(presetId);
+      const response = await applyDemoPreset(preset.id);
+      return { response, label: preset.label };
     },
-    onSuccess: (result) => {
-      setActivePresetId(null);
+    onSuccess: ({ response, label }) => {
       queryClient.setQueryData(
-        intakeQueryKeys.resume(result.resume.id),
-        result.resume,
+        intakeQueryKeys.resume(response.resume.id),
+        response.resume,
       );
       queryClient.setQueryData(
-        intakeQueryKeys.jobDescription(result.job_description.id),
-        result.job_description,
+        intakeQueryKeys.jobDescription(response.job_description.id),
+        response.job_description,
       );
       void queryClient.invalidateQueries({
         queryKey: intakeQueryKeys.resumes(),
@@ -47,102 +47,99 @@ export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
       void queryClient.invalidateQueries({
         queryKey: intakeQueryKeys.jobDescriptions(),
       });
-      onApplied(result);
+      setAppliedLabel(label);
+      onApplied(response);
     },
     onError: (err) => {
-      setActivePresetId(null);
       setApplyError(getApiErrorMessage(err));
     },
   });
 
   const presets = presetsQuery.data ?? [];
+  const activePresetId = applyMutation.isPending
+    ? (applyMutation.variables?.id ?? null)
+    : null;
 
   return (
-    <Card variant="secondary">
-      <Card.Header className="flex-row flex-wrap items-center justify-between gap-2">
-        <div>
-          <Card.Title>Quick Demo Fill</Card.Title>
-          <Card.Description>
-            Try the full pipeline immediately with a realistic pre-extracted
-            Resume &amp; Job Description pair
-          </Card.Description>
-        </div>
-        <Chip color="accent" variant="soft" size="sm">
-          Instant setup
-        </Chip>
-      </Card.Header>
+    <section aria-labelledby="quick-start-heading">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <span id="quick-start-heading" className="text-xs font-medium text-muted">
+          Quick fill sample:
+        </span>
 
-      <Card.Content className="space-y-3">
         {presetsQuery.isPending ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl" />
+          <div
+            className="flex flex-wrap gap-2"
+            role="status"
+            aria-busy="true"
+            aria-label="Loading sample roles"
+          >
+            <Skeleton className="h-8 w-44 rounded-lg" />
+            <Skeleton className="h-8 w-44 rounded-lg" />
           </div>
         ) : presetsQuery.isError ? (
-          <Alert status="danger" role="alert">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>Could not load demo presets</Alert.Title>
-              <Alert.Description>
-                {getApiErrorMessage(presetsQuery.error)}
-              </Alert.Description>
-            </Alert.Content>
-          </Alert>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-danger">Could not load samples.</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => void presetsQuery.refetch()}
+            >
+              Try again
+            </Button>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-wrap gap-2">
             {presets.map((preset) => {
               const isApplyingThis =
                 applyMutation.isPending && activePresetId === preset.preset_id;
+              const label = `${preset.label} at ${preset.company_name}`;
               return (
-                <div
+                <Button
                   key={preset.preset_id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-separator bg-surface p-3.5"
+                  size="sm"
+                  variant="secondary"
+                  isPending={isApplyingThis}
+                  isDisabled={applyMutation.isPending}
+                  onPress={() =>
+                    applyMutation.mutate({ id: preset.preset_id, label })
+                  }
+                  className="h-auto min-h-8 max-w-full whitespace-normal rounded-md px-2.5 py-1 text-left text-xs font-medium text-foreground"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-foreground">
-                        {preset.label}
-                      </p>
-                      <span className="text-xs text-muted">
-                        {preset.company_name}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-muted">
-                      {preset.description}
-                    </p>
-                  </div>
-                  <div className="flex justify-end">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      isPending={isApplyingThis}
-                      isDisabled={applyMutation.isPending}
-                      onPress={() => applyMutation.mutate(preset.preset_id)}
-                    >
-                      {({ isPending }) => (
-                        <>
-                          {isPending ? <Spinner color="current" size="sm" /> : null}
-                          {isPending ? "Loading preset..." : `Use ${preset.label}`}
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </div>
+                  {({ isPending }) => (
+                    <>
+                      {isPending ? <InlineSpinner /> : null}
+                      {isPending ? "Loading…" : label}
+                    </>
+                  )}
+                </Button>
               );
             })}
           </div>
         )}
+      </div>
 
-        {applyError ? (
+      {appliedLabel ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="mt-2 text-xs font-medium text-success"
+        >
+          Loaded {appliedLabel}. Ready to plan your interview below.
+        </p>
+      ) : null}
+
+      {applyError ? (
+        <div className="mt-2">
           <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Title>Could not apply demo preset</Alert.Title>
+              <Alert.Title>Could not load sample role</Alert.Title>
               <Alert.Description>{applyError}</Alert.Description>
             </Alert.Content>
           </Alert>
-        ) : null}
-      </Card.Content>
-    </Card>
+        </div>
+      ) : null}
+    </section>
   );
 }

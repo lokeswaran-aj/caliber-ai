@@ -12,7 +12,7 @@ export const RECORDING_CONSENT_VERSION = "v1";
 export const LIST_POLL_INTERVAL_MS = 2_000;
 
 export const LINKEDIN_URL_ERROR_MESSAGE =
-  "LinkedIn job links can't be extracted automatically — please copy-paste the job description text or upload a PDF instead.";
+  "Caliber can’t read LinkedIn links. Paste the job description as text, or upload it as a PDF.";
 
 export type DocumentStatus = "queued" | "processing" | "ready" | "failed";
 export type InterviewStatus =
@@ -237,21 +237,42 @@ export function resolveEffectiveSelectionId<T extends { id: string }>(
   return items[0]?.id ?? null;
 }
 
+const MAX_LIST_POLL_DURATION_MS = 3 * 60 * 1000;
+const listPollStartTimes = new WeakMap<object, number>();
+
 /**
  * TanStack Query `refetchInterval` callback for list queries: polls every 2s while any
- * row is still queued/processing/generating_plan, and stops once all rows are terminal.
+ * row is still queued/processing/generating_plan, and stops on errors, completion, or
+ * after 3 minutes of continuous polling for the current in-progress cycle.
+ * Resets cleanly once all rows reach a terminal state so later uploads poll normally.
  */
 export function getListPollInterval<T extends { status: string }>(query: {
   state: { data?: T[]; error?: unknown };
 }): number | false {
-  const items = query.state.data;
-  if (!items || items.length === 0) {
+  if (query.state.error) {
+    listPollStartTimes.delete(query);
     return false;
   }
-  if (items.some((item) => isInProgressStatus(item.status))) {
+  const items = query.state.data;
+  if (!items || items.length === 0) {
+    listPollStartTimes.delete(query);
+    return false;
+  }
+  if (!items.some((item) => isInProgressStatus(item.status))) {
+    listPollStartTimes.delete(query);
+    return false;
+  }
+
+  const now = Date.now();
+  const startedAt = listPollStartTimes.get(query);
+  if (startedAt === undefined) {
+    listPollStartTimes.set(query, now);
     return LIST_POLL_INTERVAL_MS;
   }
-  return false;
+  if (now - startedAt >= MAX_LIST_POLL_DURATION_MS) {
+    return false;
+  }
+  return LIST_POLL_INTERVAL_MS;
 }
 
 export function formatFileSize(bytes: number | null | undefined): string {

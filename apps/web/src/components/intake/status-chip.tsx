@@ -1,7 +1,8 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import type { IntakeStatus } from "@/lib/intake-api";
-import { Chip, Spinner } from "@heroui/react";
+import { Chip } from "@heroui/react";
 
 interface StatusConfig {
   label: string;
@@ -16,12 +17,12 @@ const STATUS_MAP: Record<string, StatusConfig> = {
     spinning: true,
   },
   processing: {
-    label: "Extracting...",
+    label: "Extracting…",
     color: "accent",
     spinning: true,
   },
   generating_plan: {
-    label: "Generating Plan...",
+    label: "Preparing…",
     color: "accent",
     spinning: true,
   },
@@ -30,7 +31,7 @@ const STATUS_MAP: Record<string, StatusConfig> = {
     color: "success",
   },
   in_progress: {
-    label: "In Progress",
+    label: "In progress",
     color: "accent",
   },
   completed: {
@@ -56,7 +57,7 @@ export function StatusChip({ status, size = "sm" }: StatusChipProps) {
 
   return (
     <Chip color={config.color} variant="soft" size={size}>
-      {config.spinning ? <Spinner color="current" size="sm" /> : null}
+      {config.spinning ? <InlineSpinner className="size-3" /> : null}
       <Chip.Label>{config.label}</Chip.Label>
     </Chip>
   );

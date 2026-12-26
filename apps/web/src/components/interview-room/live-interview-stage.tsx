@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import type { SavedAudioDevices } from "@/hooks/use-audio-devices";
 import {
   LiveKitRoom,
@@ -9,7 +10,7 @@ import {
   useTranscriptions,
   useVoiceAssistant,
 } from "@livekit/components-react";
-import { Alert, Button, Spinner } from "@heroui/react";
+import { Alert, Button } from "@heroui/react";
 import {
   type DisconnectReason,
   MediaDeviceFailure,
@@ -137,11 +138,11 @@ function LiveRoomInner({
   }, [agent, room]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="dashboard-font flex min-h-dvh flex-col bg-background text-foreground">
       <RoomAudioRenderer />
 
       {roomError ? (
-        <div className="border-b border-separator bg-surface px-4 py-3">
+        <div className="border-b border-separator bg-background px-4 py-3">
           <div className="mx-auto max-w-3xl">
             <Alert status="danger" role="alert">
               <Alert.Indicator />
@@ -165,7 +166,7 @@ function LiveRoomInner({
       ) : null}
 
       {!canPlaybackAudio ? (
-        <div className="border-b border-separator bg-warning/10 px-4 py-2.5">
+        <div className="border-b border-separator bg-warning-soft px-4 py-2.5">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-foreground">
               Your browser paused audio playback. Click to hear your
@@ -176,14 +177,14 @@ function LiveRoomInner({
               variant="primary"
               onPress={() => void room.startAudio()}
             >
-              Enable Interviewer Audio
+              Enable interviewer audio
             </Button>
           </div>
         </div>
       ) : null}
 
       {agentTimedOut && !agent ? (
-        <div className="border-b border-separator bg-surface px-4 py-3">
+        <div className="border-b border-separator bg-background px-4 py-3">
           <div className="mx-auto max-w-3xl">
             <Alert status="warning" role="alert">
               <Alert.Indicator />
@@ -210,9 +211,7 @@ function LiveRoomInner({
                   >
                     {({ isPending }) => (
                       <>
-                        {isPending ? (
-                          <Spinner color="current" size="sm" />
-                        ) : null}
+                        {isPending ? <InlineSpinner /> : null}
                         Retry
                       </>
                     )}
@@ -223,7 +222,7 @@ function LiveRoomInner({
                     isDisabled={isRetrying || isEnding}
                     onPress={onCancelStartup}
                   >
-                    {hasSeenAgent ? "Return to Rejoin" : "Cancel"}
+                    {hasSeenAgent ? "Return to rejoin" : "Cancel"}
                   </Button>
                 </div>
               </Alert.Content>
@@ -326,7 +325,7 @@ export function LiveInterviewStage({
       onMediaDeviceFailure={handleMediaDeviceFailure}
       onError={handleRoomError}
       onDisconnected={onRoomDisconnected}
-      className="min-h-screen"
+      className="min-h-dvh"
     >
       <LiveRoomInner
         roleTitle={roleTitle}

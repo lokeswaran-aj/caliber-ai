@@ -1,5 +1,6 @@
 export type RoomUiPhase =
   | "idle"
+  | "entering_room"
   | "live"
   | "checking_disconnect"
   | "wrapping_up"

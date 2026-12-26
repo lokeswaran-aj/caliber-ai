@@ -2,35 +2,51 @@ import Link from "next/link";
 
 interface BrandMarkProps {
   href?: string;
+  compactOnMobile?: boolean;
+  /** Use normal dashboard font weight instead of expanded display type. */
+  plain?: boolean;
 }
 
-export function BrandMark({ href = "/" }: BrandMarkProps) {
+/** The hot seat: a tomato side chair beside the wordmark. */
+export function BrandMark({
+  href = "/",
+  compactOnMobile = false,
+  plain = false,
+}: BrandMarkProps) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2.5 text-foreground transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus rounded-md"
+      aria-label="Caliber AI"
+      translate="no"
+      className="keyboard-focus inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg text-foreground"
     >
-      <span
+      <svg
         aria-hidden="true"
-        className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background"
+        viewBox="0 0 24 26"
+        fill="none"
+        className={plain ? "h-6 w-auto shrink-0" : "h-7 w-auto shrink-0"}
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M3 3.5H13M3 12.5H13M8 3.5V12.5M5.5 6.5L8 9L10.5 6.5"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <path
+          d="M7.5 15.5 5.5 24M17.5 16l2.2 8"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+        <path
+          d="M5.6 3.5c.2 4.4.4 7.2 1.2 9 .6 1.3 1.7 1.7 3.2 1.7h8.5"
+          stroke="var(--tomato)"
+          strokeWidth="4.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span
+        className={`${
+          plain ? "text-base font-semibold tracking-tight" : "type-heading text-lg"
+        } ${compactOnMobile ? "hidden sm:inline" : ""}`}
+      >
+        Caliber AI
       </span>
-      <span className="text-base font-semibold tracking-tight">Caliber AI</span>
     </Link>
   );
 }

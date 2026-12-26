@@ -16,13 +16,13 @@ import {
   type ResumeSummary,
   uploadResume,
 } from "@/lib/intake-api";
-import { Chip } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 export interface ResumeSectionProps {
   selectedResumeId: string | null;
   onSelectResume: (resumeId: string | null) => void;
+  hideHeading?: boolean;
 }
 
 function getResumeLabel(resume: ResumeSummary): string {
@@ -33,9 +33,9 @@ function getResumeLabel(resume: ResumeSummary): string {
     return resume.original_filename;
   }
   if (resume.demo_preset_id) {
-    return `Demo Resume (${resume.demo_preset_id})`;
+    return "Sample resume";
   }
-  return "Uploaded Resume";
+  return "Uploaded resume";
 }
 
 function getResumeMeta(resume: ResumeSummary): string {
@@ -46,87 +46,61 @@ function getResumeMeta(resume: ResumeSummary): string {
       resume.headline,
     ]
       .filter(Boolean)
-      .join(" · ") || resume.source_type
+      .join(", ") || resume.source_type
   );
 }
 
 function ExtractedResumePreview({ resume }: { resume: ExtractedResume }) {
   const { basics, experience, projects, skills, education, achievements } =
     resume;
-
+  const flatSkills = Array.from(
+    new Set(skills.flatMap((group) => group.items)),
+  );
   return (
-    <div className="space-y-4 rounded-xl border border-separator bg-surface-secondary/50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-base font-semibold text-foreground">
-            {basics.full_name ?? "Candidate Resume"}
+    <div className="space-y-6">
+      <div>
+        <p className="font-medium">{basics.full_name ?? "Name not found"}</p>
+        {basics.headline || basics.location ? (
+          <p className="text-muted">
+            {[basics.headline, basics.location].filter(Boolean).join(", ")}
           </p>
-          {basics.headline || basics.location ? (
-            <p className="mt-0.5 text-xs text-muted">
-              {[basics.headline, basics.location].filter(Boolean).join(" · ")}
-            </p>
-          ) : null}
-        </div>
-        <Chip color="success" variant="soft" size="sm">
-          Extracted
-        </Chip>
+        ) : null}
+        {basics.summary ? (
+          <p className="mt-2 max-w-[62ch] text-pretty">{basics.summary}</p>
+        ) : null}
       </div>
 
-      {basics.summary ? (
-        <p className="text-sm leading-relaxed text-foreground/90">
-          {basics.summary}
-        </p>
-      ) : null}
-
-      {skills.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Skills
+      {flatSkills.length > 0 ? (
+        <div>
+          <h4 className="font-medium">Skills</h4>
+          <p className="mt-1 max-w-[62ch] text-pretty text-muted">
+            {flatSkills.slice(0, 18).join(", ")}
+            {flatSkills.length > 18 ? ` and ${flatSkills.length - 18} more` : ""}
           </p>
-          <div className="flex flex-wrap gap-1.5">
-            {skills
-              .flatMap((group) => group.items)
-              .slice(0, 18)
-              .map((skill, idx) => (
-                <Chip
-                  key={`${skill}-${idx}`}
-                  color="default"
-                  variant="secondary"
-                  size="sm"
-                >
-                  {skill}
-                </Chip>
-              ))}
-          </div>
         </div>
       ) : null}
 
       {experience.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Recent Experience ({experience.length})
-          </p>
-          <ul className="space-y-2.5">
+        <div>
+          <h4 className="font-medium">Recent experience</h4>
+          <ul className="mt-2 space-y-4">
             {experience.slice(0, 3).map((exp, idx) => (
-              <li
-                key={`${exp.company ?? "exp"}-${idx}`}
-                className="rounded-lg bg-surface p-3 text-sm"
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-1">
-                  <span className="font-medium text-foreground">
-                    {[exp.role, exp.company].filter(Boolean).join(" — ") ||
-                      "Experience"}
+              <li key={`${exp.company ?? "exp"}-${idx}`}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                  <span>
+                    {[exp.role, exp.company].filter(Boolean).join(", ") ||
+                      "Role not found"}
                   </span>
                   {exp.start_date || exp.end_date ? (
-                    <span className="text-xs text-muted">
+                    <span className="text-sm tabular-nums text-muted">
                       {[exp.start_date, exp.end_date]
                         .filter(Boolean)
-                        .join(" – ")}
+                        .join(" to ")}
                     </span>
                   ) : null}
                 </div>
                 {exp.highlights.length > 0 ? (
-                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted">
+                  <ul className="mt-1 max-w-[62ch] list-disc space-y-1 pl-5 text-sm text-muted">
                     {exp.highlights.slice(0, 2).map((item, hIdx) => (
                       <li key={hIdx}>{item}</li>
                     ))}
@@ -139,26 +113,19 @@ function ExtractedResumePreview({ resume }: { resume: ExtractedResume }) {
       ) : null}
 
       {projects.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Key Projects ({projects.length})
-          </p>
-          <ul className="space-y-2">
+        <div>
+          <h4 className="font-medium">Projects</h4>
+          <ul className="mt-2 space-y-4">
             {projects.slice(0, 3).map((proj, idx) => (
-              <li
-                key={`${proj.name ?? "proj"}-${idx}`}
-                className="rounded-lg bg-surface p-3 text-xs"
-              >
-                <p className="font-medium text-foreground">
-                  {proj.name ?? "Project"}
-                </p>
+              <li key={`${proj.name ?? "proj"}-${idx}`}>
+                <p>{proj.name ?? "Unnamed project"}</p>
                 {proj.technologies.length > 0 ? (
-                  <p className="mt-0.5 text-muted">
+                  <p className="text-sm text-muted">
                     {proj.technologies.join(", ")}
                   </p>
                 ) : null}
                 {proj.highlights[0] ? (
-                  <p className="mt-1 leading-relaxed text-muted">
+                  <p className="mt-1 max-w-[62ch] text-sm text-muted">
                     {proj.highlights[0]}
                   </p>
                 ) : null}
@@ -169,14 +136,12 @@ function ExtractedResumePreview({ resume }: { resume: ExtractedResume }) {
       ) : null}
 
       {education.length > 0 ? (
-        <div className="space-y-1">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Education
-          </p>
-          <ul className="space-y-1 text-xs text-foreground/90">
+        <div>
+          <h4 className="font-medium">Education</h4>
+          <ul className="mt-1 space-y-1 text-muted">
             {education.slice(0, 2).map((edu, idx) => (
               <li key={idx}>
-                {[edu.degree, edu.institution].filter(Boolean).join(" — ")}
+                {[edu.degree, edu.institution].filter(Boolean).join(", ")}
                 {edu.end_date ? ` (${edu.end_date})` : ""}
               </li>
             ))}
@@ -185,11 +150,9 @@ function ExtractedResumePreview({ resume }: { resume: ExtractedResume }) {
       ) : null}
 
       {achievements.length > 0 ? (
-        <div className="space-y-1">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Achievements
-          </p>
-          <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted">
+        <div>
+          <h4 className="font-medium">Achievements</h4>
+          <ul className="mt-1 max-w-[62ch] list-disc space-y-1 pl-5 text-muted">
             {achievements.slice(0, 3).map((ach, idx) => (
               <li key={idx}>{ach}</li>
             ))}
@@ -203,9 +166,9 @@ function ExtractedResumePreview({ resume }: { resume: ExtractedResume }) {
 export function ResumeSection({
   selectedResumeId,
   onSelectResume,
+  hideHeading = false,
 }: ResumeSectionProps) {
   const queryClient = useQueryClient();
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -252,13 +215,14 @@ export function ResumeSection({
 
   const deleteMutation = useMutation({
     mutationFn: async (resumeId: string) => {
-      setDeletingId(resumeId);
       setDeleteError(null);
       await deleteResume(resumeId);
       return resumeId;
     },
     onSuccess: (deletedId) => {
-      setDeletingId(null);
+      const latestResumes =
+        queryClient.getQueryData<ResumeSummary[]>(intakeQueryKeys.resumes()) ??
+        resumes;
       queryClient.removeQueries({
         queryKey: intakeQueryKeys.resume(deletedId),
       });
@@ -266,26 +230,31 @@ export function ResumeSection({
         queryKey: intakeQueryKeys.resumes(),
       });
       if (effectiveSelectedId === deletedId) {
-        const nextResume = resumes.find((item) => item.id !== deletedId);
+        const nextResume = latestResumes.find((item) => item.id !== deletedId);
         onSelectResume(nextResume?.id ?? null);
       }
     },
     onError: (err) => {
-      setDeletingId(null);
       setDeleteError(getApiErrorMessage(err));
     },
   });
 
+  const deletingId = deleteMutation.isPending
+    ? (deleteMutation.variables ?? null)
+    : null;
+
   return (
     <IntakeSectionShell
-      title={<>Step 1 &mdash; Candidate Resume</>}
-      description="Upload a PDF resume for automatic structured extraction via Sarvam Document AI"
+      title={hideHeading ? undefined : "Resume"}
+      description={
+        hideHeading
+          ? undefined
+          : "Upload your resume PDF or choose a saved one."
+      }
       inputSlot={
         <PdfUploadDropzone
-          label="Drop your resume PDF here or click to browse"
-          description="We extract your roles, projects, education, and skills into a structured profile."
-          consentLabel="I consent to Caliber AI storing my resume PDF and processing it with Sarvam AI to extract structured career details for my mock interview. I can delete it at any time."
-          uploadButtonLabel="Upload & Extract Resume"
+          label="Upload resume PDF"
+          description="Drop a PDF here or choose a file to upload immediately."
           isUploading={uploadMutation.isPending}
           errorMessage={uploadError}
           onUpload={async (file) => {
@@ -294,14 +263,13 @@ export function ResumeSection({
           }}
         />
       }
-      listHeading="Your Resumes"
-      emptyMessage="No resumes uploaded yet. Upload a PDF above or use a Demo Preset to get started."
+      savedLabel="Saved resumes"
       itemKind="resume"
       items={resumes}
       isListPending={resumesListQuery.isPending}
-      isListFetching={resumesListQuery.isFetching}
       isListError={resumesListQuery.isError}
       listError={resumesListQuery.error}
+      onRetryList={() => void resumesListQuery.refetch()}
       selectedId={effectiveSelectedId}
       onSelect={onSelectResume}
       getItemLabel={getResumeLabel}
@@ -310,13 +278,13 @@ export function ResumeSection({
       isDeletePending={deleteMutation.isPending}
       deleteError={deleteError}
       onDelete={(id) => deleteMutation.mutate(id)}
-      previewHeading="Selected Resume Preview"
+      previewHeading="View extracted resume details"
       detail={detailQuery}
-      queuedTitle="Resume queued for extraction"
-      processingTitle="Extracting structured resume data..."
-      processingDescription="Sarvam Document AI is reading your PDF. This usually takes 5–15 seconds and updates automatically."
-      failedTitle="Resume extraction failed"
-      failedFallback="We could not extract this PDF. Please upload a readable text-based PDF resume."
+      queuedTitle="Your resume is next in line"
+      processingTitle="Reading your resume…"
+      processingDescription="This usually takes 5 to 15 seconds. The page updates by itself."
+      failedTitle="Could not read this resume"
+      failedFallback="Upload a PDF with selectable text and try again."
       renderReadyPreview={(detail) =>
         detail.extracted_json ? (
           <ExtractedResumePreview resume={detail.extracted_json} />

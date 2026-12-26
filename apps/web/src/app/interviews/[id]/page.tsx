@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { InterviewPlanClient } from "./interview-plan-client";
 
 export const metadata: Metadata = {
-  title: "Mock Interview — Caliber AI",
+  title: "Mock interview | Caliber AI",
 };
 
 export default async function InterviewPage({

@@ -1,14 +1,16 @@
 "use client";
 
 import type { InterviewDetail } from "@/lib/intake-api";
-import { Card, Chip, Separator } from "@heroui/react";
 import Link from "next/link";
 
 export interface InterviewCompleteViewProps {
   interview: InterviewDetail;
 }
 
-function formatDuration(startedAt: string | null, endedAt: string | null): string | null {
+function formatDuration(
+  startedAt: string | null,
+  endedAt: string | null,
+): string | null {
   if (!startedAt || !endedAt) {
     return null;
   }
@@ -35,76 +37,66 @@ export function InterviewCompleteView({
   );
 
   return (
-    <Card className="mx-auto w-full max-w-2xl">
-      <Card.Header className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Chip color="success" variant="soft" size="sm">
-            Interview Completed
-          </Chip>
-          {actualDuration ? (
-            <span className="font-mono text-xs text-muted">
-              Duration: {actualDuration}
-            </span>
-          ) : null}
-        </div>
-        <Card.Title className="text-2xl">
+    <div className="max-w-2xl space-y-6">
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-success">Interview completed</p>
+        <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
           Thanks for completing your mock interview
-        </Card.Title>
-        <Card.Description>
-          {interview.role_title}
-          {interview.company_name ? ` · ${interview.company_name}` : ""}
-        </Card.Description>
-      </Card.Header>
+        </h2>
+        <p className="text-sm text-muted">
+          {[interview.role_title, interview.company_name]
+            .filter(Boolean)
+            .join(", ")}
+        </p>
+      </div>
 
-      <Card.Content className="space-y-5">
-        <dl className="grid grid-cols-1 gap-3 rounded-xl border border-separator bg-surface-secondary/50 p-4 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-xs font-medium text-muted">Role</dt>
-            <dd className="mt-0.5 font-medium text-foreground">
-              {interview.role_title}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-muted">Target Length</dt>
-            <dd className="mt-0.5 font-medium text-foreground">
-              {interview.target_duration_min} min
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-muted">
-              {actualDuration ? "Duration" : "Status"}
-            </dt>
-            <dd className="mt-0.5 font-medium text-foreground">
-              {actualDuration ?? "Completed"}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="rounded-xl border border-separator bg-surface p-4 text-sm leading-relaxed text-muted">
-          <p className="font-medium text-foreground">What happens next</p>
-          <p className="mt-1 text-xs leading-relaxed">
-            Your interview is complete. Detailed rubric scoring, synced audio
-            playback, and transcript reports are coming soon.
-          </p>
+      <dl className="grid grid-cols-1 gap-4 border-y border-separator py-4 text-sm sm:grid-cols-3">
+        <div>
+          <dt className="text-xs text-muted">Role</dt>
+          <dd className="mt-0.5 font-medium text-foreground">
+            {interview.role_title}
+          </dd>
         </div>
-
-        <Separator />
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href="/dashboard"
-            className="inline-flex h-10 items-center justify-center rounded-full border border-separator bg-surface px-5 text-sm font-medium text-foreground transition-colors hover:bg-surface-secondary"
-          >
-            Back to Dashboard
-          </Link>
-          <Link
-            href="/interviews/new"
-            className="inline-flex h-10 items-center justify-center rounded-full bg-accent px-5 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
-          >
-            Start Another Mock Interview
-          </Link>
+        <div>
+          <dt className="text-xs text-muted">Target length</dt>
+          <dd className="mt-0.5 font-medium tabular-nums text-foreground">
+            {interview.target_duration_min} min
+          </dd>
         </div>
-      </Card.Content>
-    </Card>
+        <div>
+          <dt className="text-xs text-muted">
+            {actualDuration ? "Duration" : "Status"}
+          </dt>
+          <dd className="mt-0.5 font-medium tabular-nums text-foreground">
+            {actualDuration ?? "Completed"}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-foreground">
+          What happens next
+        </h3>
+        <p className="max-w-[58ch] text-sm leading-relaxed text-muted">
+          Your session is saved. Detailed rubric scoring, synced audio playback,
+          and transcript reports are coming next.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 border-t border-separator pt-5">
+        <Link
+          href="/interviews/new/resume"
+          className="keyboard-focus pressable inline-flex h-10 items-center justify-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
+        >
+          Start another interview
+        </Link>
+        <Link
+          href="/dashboard"
+          className="keyboard-focus inline-flex h-10 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-secondary"
+        >
+          Back to dashboard
+        </Link>
+      </div>
+    </div>
   );
 }

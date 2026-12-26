@@ -7,29 +7,42 @@ import {
   deleteInterview,
   getListPollInterval,
   intakeQueryKeys,
+  type InterviewSummary,
   listInterviews,
 } from "@/lib/intake-api";
-import { Alert, Card, Skeleton } from "@heroui/react";
+import { Alert, Button, Skeleton } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
+const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+});
+
+function formatShortDate(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return DATE_FORMATTER.format(date);
+}
+
 function getInterviewActionLabel(status: string): string {
   switch (status) {
     case "ready":
-      return "Start Interview";
+      return "Start interview";
     case "in_progress":
       return "Rejoin";
     case "completed":
-      return "View Summary";
+      return "View summary";
     default:
-      return "View Status";
+      return "View status";
   }
 }
 
 export function RecentInterviewsCard() {
   const queryClient = useQueryClient();
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const interviewsQuery = useQuery({
@@ -40,13 +53,11 @@ export function RecentInterviewsCard() {
 
   const deleteMutation = useMutation({
     mutationFn: async (interviewId: string) => {
-      setDeletingId(interviewId);
       setDeleteError(null);
       await deleteInterview(interviewId);
       return interviewId;
     },
     onSuccess: (deletedId) => {
-      setDeletingId(null);
       queryClient.removeQueries({
         queryKey: intakeQueryKeys.interview(deletedId),
       });
@@ -55,135 +66,184 @@ export function RecentInterviewsCard() {
       });
     },
     onError: (err) => {
-      setDeletingId(null);
       setDeleteError(getApiErrorMessage(err));
     },
   });
 
-  const interviews = interviewsQuery.data ?? [];
+  const interviews: InterviewSummary[] = interviewsQuery.data ?? [];
+  const deletingId = deleteMutation.isPending
+    ? (deleteMutation.variables ?? null)
+    : null;
 
   return (
-    <Card>
-      <Card.Header className="flex-row flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="recent-interviews-heading" className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <Card.Title>Recent Interviews</Card.Title>
-          <Card.Description>
-            Launch ready voice interviews, rejoin active sessions, or review
-            completed runs
-          </Card.Description>
+          <h2
+            id="recent-interviews-heading"
+            className="text-base font-semibold tracking-tight"
+          >
+            Recent interviews
+          </h2>
+          <p className="mt-0.5 text-sm text-muted">
+            Start ready voice interviews, rejoin active sessions, or review
+            completed runs.
+          </p>
         </div>
-        <Link
-          href="/interviews/new"
-          className="inline-flex h-9 items-center justify-center rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
-        >
-          + New Mock Interview
-        </Link>
-      </Card.Header>
-
-      <Card.Content className="space-y-3">
-        {deleteError ? (
-          <Alert status="danger" role="alert">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>Could not delete interview</Alert.Title>
-              <Alert.Description>{deleteError}</Alert.Description>
-            </Alert.Content>
-          </Alert>
+        {interviews.length > 0 ? (
+          <span className="text-xs tabular-nums text-muted">
+            {interviews.length}{" "}
+            {interviews.length === 1 ? "interview" : "interviews"}
+          </span>
         ) : null}
+      </div>
 
-        {interviewsQuery.isPending && interviews.length === 0 ? (
-          <div className="space-y-2.5" role="status" aria-busy="true">
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-          </div>
-        ) : interviewsQuery.isError && interviews.length === 0 ? (
-          <Alert status="danger" role="alert">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>Could not load recent interviews</Alert.Title>
-              <Alert.Description>
-                {getApiErrorMessage(interviewsQuery.error)}
-              </Alert.Description>
-            </Alert.Content>
-          </Alert>
-        ) : interviews.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-separator px-4 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">
-              No mock interviews yet
-            </p>
-            <p className="mt-1 text-xs text-muted">
-              Upload your resume and a target job description — or try a
-              one-click demo preset — to start your first tailored AI voice
-              interview.
-            </p>
-            <div className="mt-4">
-              <Link
-                href="/interviews/new"
-                className="inline-flex h-9 items-center justify-center rounded-full bg-surface-secondary px-4 text-sm font-medium text-foreground transition-colors hover:bg-separator"
-              >
-                Start Your First Mock Interview &rarr;
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {interviewsQuery.isError ? (
-              <Alert status="warning" role="status">
-                <Alert.Indicator />
-                <Alert.Content>
-                  <Alert.Title>Could not refresh interviews</Alert.Title>
-                  <Alert.Description>
-                    Showing previously loaded plans.{" "}
-                    {getApiErrorMessage(interviewsQuery.error)}
-                  </Alert.Description>
-                </Alert.Content>
-              </Alert>
-            ) : null}
+      {deleteError ? (
+        <Alert status="danger" role="alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Could not delete the interview</Alert.Title>
+            <Alert.Description>{deleteError}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
 
-            <ul className="space-y-2.5">
-              {interviews.map((iv) => (
-                <li
-                  key={iv.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator bg-surface p-3.5 transition-colors hover:bg-surface-secondary/50"
+      {interviewsQuery.isError && interviews.length === 0 ? (
+        <Alert status="danger" role="alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Could not load your interviews</Alert.Title>
+            <Alert.Description>
+              {getApiErrorMessage(interviewsQuery.error)}
+            </Alert.Description>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2.5"
+              onPress={() => void interviewsQuery.refetch()}
+            >
+              Try again
+            </Button>
+          </Alert.Content>
+        </Alert>
+      ) : interviewsQuery.isPending ? (
+        <div
+          role="status"
+          aria-busy="true"
+          aria-label="Loading your interviews"
+          className="border-y border-separator py-3"
+        >
+          <Skeleton className="h-10 w-full rounded-md" />
+        </div>
+      ) : (
+        <>
+          {interviewsQuery.isError ? (
+            <Alert status="warning" role="status">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Title>Could not refresh your interviews</Alert.Title>
+                <Alert.Description>
+                  These are the ones we loaded earlier.{" "}
+                  {getApiErrorMessage(interviewsQuery.error)}
+                </Alert.Description>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="mt-2.5"
+                  onPress={() => void interviewsQuery.refetch()}
                 >
-                  <Link
-                    href={`/interviews/${iv.id}`}
-                    className="flex min-w-0 flex-1 flex-col rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <span className="truncate text-sm font-semibold text-foreground">
-                      {iv.role_title}
-                    </span>
-                    <span className="mt-0.5 truncate text-xs text-muted">
-                      {[iv.company_name, `${iv.target_duration_min} min`]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </Link>
+                  Try again
+                </Button>
+              </Alert.Content>
+            </Alert>
+          ) : null}
 
-                  <div className="flex items-center gap-2">
-                    <StatusChip status={iv.status} size="sm" />
-                    <Link
-                      href={`/interviews/${iv.id}`}
-                      className="rounded-full px-3 py-1 text-xs font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          {interviews.length === 0 ? (
+            <p className="border-t border-separator py-6 text-sm text-muted">
+              No interviews yet. Start a new interview above to prepare your
+              first voice round.
+            </p>
+          ) : (
+            <div>
+              <div
+                aria-hidden="true"
+                className="hidden items-center gap-4 border-b border-separator pb-2 text-xs font-medium text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_10rem]"
+              >
+                <span>Role</span>
+                <span>Length</span>
+                <span>Created</span>
+                <span className="text-right">Actions</span>
+              </div>
+
+              <ul className="divide-y divide-separator border-b border-separator">
+                {interviews.map((interview) => {
+                  const createdLabel = formatShortDate(interview.created_at);
+                  const roomHref = `/interviews/${interview.id}`;
+
+                  return (
+                    <li
+                      key={interview.id}
+                      className="grid grid-cols-1 items-center gap-2 py-3 transition-colors hover:bg-surface-secondary/40 sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_10rem] sm:gap-4"
                     >
-                      {getInterviewActionLabel(iv.status)}
-                    </Link>
-                    {iv.status !== "in_progress" ? (
-                      <ConfirmDeleteButton
-                        itemName={iv.role_title}
-                        itemKind="interview"
-                        isPending={deletingId === iv.id}
-                        isDisabled={deleteMutation.isPending}
-                        onConfirm={() => deleteMutation.mutate(iv.id)}
-                      />
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </Card.Content>
-    </Card>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={roomHref}
+                            className="keyboard-focus truncate rounded-sm text-sm font-medium text-foreground hover:underline"
+                          >
+                            {interview.role_title}
+                          </Link>
+                          {interview.status !== "ready" ? (
+                            <StatusChip status={interview.status} />
+                          ) : null}
+                        </div>
+                        {interview.company_name ? (
+                          <p className="truncate text-xs text-muted">
+                            {interview.company_name}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-3 text-xs text-muted sm:text-sm sm:text-foreground">
+                        <span className="tabular-nums">
+                          {interview.target_duration_min} min
+                        </span>
+                        {createdLabel ? (
+                          <span className="sm:hidden">{createdLabel}</span>
+                        ) : null}
+                      </div>
+
+                      <div className="hidden text-xs tabular-nums text-muted sm:block">
+                        {createdLabel ?? "—"}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-3 whitespace-nowrap sm:justify-end">
+                        <Link
+                          href={roomHref}
+                          className="keyboard-focus text-link rounded-sm text-sm font-medium text-foreground"
+                        >
+                          {getInterviewActionLabel(interview.status)}
+                        </Link>
+                        {interview.status !== "in_progress" ? (
+                          <ConfirmDeleteButton
+                            itemName={interview.role_title}
+                            itemKind="interview"
+                            isPending={deletingId === interview.id}
+                            isDisabled={deletingId !== null}
+                            onConfirm={() =>
+                              deleteMutation.mutate(interview.id)
+                            }
+                          />
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }

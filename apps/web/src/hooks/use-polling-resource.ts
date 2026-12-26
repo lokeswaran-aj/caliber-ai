@@ -3,7 +3,7 @@
 import { isInProgressStatus, isTerminalStatus } from "@/lib/intake-api";
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import axios from "axios";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_POLL_DURATION_MS = 3 * 60 * 1000;
@@ -33,8 +33,9 @@ function isNonRetryableHttpError(error: unknown): boolean {
  * Reusable TanStack Query hook for polling async backend jobs (`queued` -> `ready`/`failed`).
  *
  * Automatically stops polling on terminal states, 401/403/404 errors, unmount, or after
- * `maxPollDurationMs` (default 3 minutes), and invokes `onTerminal` once when transitioning
- * from in-progress to a terminal state so parent list queries can invalidate cleanly.
+ * `maxPollDurationMs` (default 3 minutes). Exposes `resetAndRefetch()` so manual retry
+ * restarts the polling window cleanly, and invokes `onTerminal` once when transitioning
+ * from in-progress to a terminal state.
  */
 export function usePollingResource<TData extends HasStatus>({
   queryKey,
@@ -45,6 +46,7 @@ export function usePollingResource<TData extends HasStatus>({
   onTerminal,
 }: UsePollingResourceOptions<TData>) {
   const [timedOutKey, setTimedOutKey] = useState<string | null>(null);
+  const [pollEpoch, setPollEpoch] = useState(0);
   const pollStartRef = useRef<number | null>(null);
   const prevStatusRef = useRef<string | undefined>(undefined);
   const onTerminalRef = useRef(onTerminal);
@@ -111,7 +113,7 @@ export function usePollingResource<TData extends HasStatus>({
       setTimedOutKey(keySignature);
     }, remaining);
     return () => window.clearTimeout(timer);
-  }, [enabled, currentStatus, maxPollDurationMs, keySignature]);
+  }, [enabled, currentStatus, maxPollDurationMs, keySignature, pollEpoch]);
 
   useEffect(() => {
     if (
@@ -125,9 +127,18 @@ export function usePollingResource<TData extends HasStatus>({
     prevStatusRef.current = currentStatus;
   }, [query.data, currentStatus]);
 
+  const { refetch } = query;
+  const resetAndRefetch = useCallback(async () => {
+    pollStartRef.current = Date.now();
+    setTimedOutKey(null);
+    setPollEpoch((epoch) => epoch + 1);
+    return refetch();
+  }, [refetch]);
+
   return {
     ...query,
     isPolling: enabled && isInProgressStatus(currentStatus) && !pollingTimedOut,
     pollingTimedOut,
+    resetAndRefetch,
   };
 }

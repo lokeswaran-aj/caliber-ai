@@ -14,6 +14,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
+function getInterviewActionLabel(status: string): string {
+  switch (status) {
+    case "ready":
+      return "Start Interview";
+    case "in_progress":
+      return "Rejoin";
+    case "completed":
+      return "View Summary";
+    default:
+      return "View Status";
+  }
+}
+
 export function RecentInterviewsCard() {
   const queryClient = useQueryClient();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -53,9 +66,10 @@ export function RecentInterviewsCard() {
     <Card>
       <Card.Header className="flex-row flex-wrap items-center justify-between gap-3">
         <div>
-          <Card.Title>Recent Interview Plans</Card.Title>
+          <Card.Title>Recent Interviews</Card.Title>
           <Card.Description>
-            Personalized technical interview briefs ready to review or launch
+            Launch ready voice interviews, rejoin active sessions, or review
+            completed runs
           </Card.Description>
         </div>
         <Link
@@ -95,19 +109,19 @@ export function RecentInterviewsCard() {
         ) : interviews.length === 0 ? (
           <div className="rounded-xl border border-dashed border-separator px-4 py-8 text-center">
             <p className="text-sm font-medium text-foreground">
-              No interview plans yet
+              No mock interviews yet
             </p>
             <p className="mt-1 text-xs text-muted">
               Upload your resume and a target job description — or try a
-              one-click demo preset — to generate your first tailored interview
-              brief.
+              one-click demo preset — to start your first tailored AI voice
+              interview.
             </p>
             <div className="mt-4">
               <Link
                 href="/interviews/new"
                 className="inline-flex h-9 items-center justify-center rounded-full bg-surface-secondary px-4 text-sm font-medium text-foreground transition-colors hover:bg-separator"
               >
-                Create Your First Interview Plan &rarr;
+                Start Your First Mock Interview &rarr;
               </Link>
             </div>
           </div>
@@ -152,15 +166,17 @@ export function RecentInterviewsCard() {
                       href={`/interviews/${iv.id}`}
                       className="rounded-full px-3 py-1 text-xs font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      View Plan
+                      {getInterviewActionLabel(iv.status)}
                     </Link>
-                    <ConfirmDeleteButton
-                      itemName={iv.role_title}
-                      itemKind="interview plan"
-                      isPending={deletingId === iv.id}
-                      isDisabled={deleteMutation.isPending}
-                      onConfirm={() => deleteMutation.mutate(iv.id)}
-                    />
+                    {iv.status !== "in_progress" ? (
+                      <ConfirmDeleteButton
+                        itemName={iv.role_title}
+                        itemKind="interview"
+                        isPending={deletingId === iv.id}
+                        isDisabled={deleteMutation.isPending}
+                        onConfirm={() => deleteMutation.mutate(iv.id)}
+                      />
+                    ) : null}
                   </div>
                 </li>
               ))}

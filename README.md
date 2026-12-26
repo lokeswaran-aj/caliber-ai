@@ -6,7 +6,8 @@ Real-time English voice technical mock interview platform powered by **LiveKit A
 
 - **Module 1 (`voice-agent`) — Complete:** 3-phase voice interviewer (`IntroAgent` → `TechnicalInterviewerAgent` → `WrapUpAgent`) with code-owned state, per-topic dynamic instructions, over-budget pacing reminders, local-only `RecorderIO` audio capture (`record=False`, zero Cloud uploads), centered mono MP3 downmixing (48 kHz / 64 kbps), and audio-synced JSON session exports.
 - **Module 2 (`web-auth-foundation`) — Complete:** Local Docker PostgreSQL, Next.js App Router + Tailwind CSS v4 + HeroUI v3 web app (`apps/web`) with Better Auth email/password auth and `EdDSA` JWT/JWKS, FastAPI backend (`apps/api`) with async SQLAlchemy (`psycopg`), Alembic baseline + Better Auth table guards, stateless `EdDSA` JWKS verification (`GET /health`, `GET /api/me`), and server-guarded `/dashboard`.
-- **Module 3 (`resume-jd-intake`) — Complete:** Shared Pydantic contract & async GCS storage package (`packages/caliber-shared`), local Docker `redis` + `fake-gcs-server`, async ARQ background worker (`extract_resume_job`, `extract_job_description_job`, `generate_interview_plan_job`, `reap_stale_jobs`), Sarvam Document AI PDF extraction + Firecrawl URL scraping (with LinkedIn guard) + `sarvam-105b` two-step interview planner, idempotent Demo Quick-Fill presets, `/interviews/new` setup studio, `/interviews/[id]` Plan Preview, and `/dashboard` Recent Interviews.
+- **Module 3 (`resume-jd-intake`) — Complete:** Shared Pydantic contract & async GCS storage package (`packages/caliber-shared`), local Docker `redis` + `fake-gcs-server`, async ARQ background worker (`extract_resume_job`, `extract_job_description_job`, `generate_interview_plan_job`, `reap_stale_jobs`), Sarvam Document AI PDF extraction + Firecrawl URL scraping (with LinkedIn guard) + `sarvam-105b` two-step interview planner, idempotent Demo Quick-Fill presets, `/interviews/new` setup studio, and `/dashboard` Recent Interviews.
+- **Module 4 (`live-interview-room`) — Complete:** Blind Zoom-style browser voice interview room (`PreCallLobby` with AI disclosure, versioned recording consent, live mic meter & speaker test; full-viewport `LiveInterviewStage` with `useVoiceAssistant()`, toggleable `CC` captions, mid-call device switcher, 60s fast Rejoin, and `InterviewCompleteView`), LiveKit token minting with embedded agent dispatch & `can_publish_data=False`, hidden `/internal/interviews/*` ownership handshake (`X-Internal-Secret`), `session_host=False`, 60s reconnect grace pausing the topic timer, and migration-first GCP deployment parity.
 
 ## Quick Start
 
@@ -22,7 +23,8 @@ Real-time English voice technical mock interview platform powered by **LiveKit A
 
 ```bash
 cp .env.example .env
-# Fill in SARVAM_API_KEY, FIRECRAWL_API_KEY (and LIVEKIT_* for voice dev mode), and a strong BETTER_AUTH_SECRET in .env
+# Fill in SARVAM_API_KEY, FIRECRAWL_API_KEY, LIVEKIT_*, a strong BETTER_AUTH_SECRET, and a strong INTERNAL_API_SECRET in .env
+# (Keep LIVEKIT_AGENT_DEPLOYMENT=local in .env for local E2E testing with `lk agent dev --deployment local`.)
 uv sync --all-packages
 pnpm install
 ```
@@ -58,11 +60,11 @@ pnpm --filter web dev
 ### 4. Run the Voice Interviewer
 
 ```bash
-# Talk directly in your terminal (mic & speakers; exports recording.mp3 + session_export.json to .local_runs/)
+# Talk directly in your terminal (mic & speakers; standalone fixture fallback; exports to .local_runs/)
 lk agent console apps/agent/src/caliber_agent/server.py
 
-# Run local worker with hot reload against LiveKit Cloud or a self-hosted LiveKit server
-lk agent dev apps/agent/src/caliber_agent/server.py
+# Run local worker with hot reload for live browser interviews (matches LIVEKIT_AGENT_DEPLOYMENT=local in .env)
+lk agent dev --deployment local apps/agent/src/caliber_agent/server.py
 ```
 
 *(Pass `--record` to `lk agent console` only if you also want raw LiveKit CLI files saved under `console-recordings/`.)*
@@ -122,3 +124,4 @@ See [docs/deployment.md](./docs/deployment.md) for the complete operational runb
 - [spec/SPEC-voice-agent.md](./spec/SPEC-voice-agent.md) — Module 1 (`voice-agent`) specification
 - [spec/SPEC-web-auth-foundation.md](./spec/SPEC-web-auth-foundation.md) — Module 2 (`web-auth-foundation`) specification
 - [spec/SPEC-resume-jd-intake.md](./spec/SPEC-resume-jd-intake.md) — Module 3 (`resume-jd-intake`) specification
+- [spec/SPEC-live-interview-room.md](./spec/SPEC-live-interview-room.md) — Module 4 (`live-interview-room`) specification

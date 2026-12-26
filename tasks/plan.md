@@ -1,77 +1,85 @@
-# Implementation Plan: Resume, Job Description & Interview Plan Intake (Module 3)
+# Implementation Plan: Live Interview Room (Module 4)
 
-Source spec: [spec/SPEC-resume-jd-intake.md](../spec/SPEC-resume-jd-intake.md)  
-Previous module: Module 2 (`web-auth-foundation`) shipped & pushed at `6413030`.  
-Reviewed by: Claude Opus 5.6 (`xhigh`) — all 10 critical findings, important improvements, and task-split refinements incorporated below.
-
-## Working Cadence (Foundation Tasks + End-to-End Vertical Slices)
-
-Module 3 was executed with strict review-before-commit gates:
-1. Foundation tasks (**Tasks 1a–4**) were built and committed one at a time.
-2. User-facing features (**Tasks 5–7**) were then delivered as three complete, live-verified **vertical slices** (Backend + Frontend + real-Postgres tests + live full-stack verification):
-   - **Vertical Slice 1 (`f554a1b`):** Resume Intake end-to-end (`/api/resumes`, shared frontend intake primitives, `/interviews/new` Resume flow, `/dashboard` CTA).
-   - **Vertical Slice 2 (`557ee53`):** Job Description Intake (URL/PDF/Text + LinkedIn guard) & Demo Quick-Fill Presets end-to-end (`/api/job-descriptions`, `/api/demo/presets`, `DemoPresetBar`, `JdSection`).
-   - **Vertical Slice 3 (`9a51ea1` + review remediation):** Interview Plan Generation (`/api/interviews`), Step 3 Duration Picker & Generate Plan, `/interviews/[id]` Plan Preview (with live polling & failed-state retry), `/dashboard` Recent Interviews, docs, and full-stack live E2E verification.
+Source spec: [spec/SPEC-live-interview-room.md](../spec/SPEC-live-interview-room.md)  
+Previous module: Module 3 (`resume-jd-intake`) complete — all tasks finished and verified.  
+Reviewed by: Claude Opus 5.6 (`xhigh`) across two passes — all critical findings (C1–C6, B1–B3), important improvements (I1–I11, I-A–I-C), and minor polish items (M1–M6) incorporated below.
 
 ## Overview
 
-Build Caliber AI's asynchronous Resume + Job Description intake and dynamic Interview Plan (`InterviewBrief`) generation pipeline using:
-- **Local Infra:** `fsouza/fake-gcs-server` (`-scheme http`, volume at `/storage`) + `redis:7-alpine` + `arq` background worker (`keep_result=0`, `reap_stale_jobs` cron).
-- **Shared Package (`packages/caliber-shared`):** Single Pydantic source of truth (`ExtractedResume`, `ExtractedJobDescription`, `InterviewPlanDraft`, `InterviewBrief`, `none_to_empty_list` coercion, `hide_input_in_errors=True`), Sarvam Doc AI schema converter, and explicit-endpoint async `ObjectStorage` (`bucket.blob()` + `asyncio.to_thread`).
-- **Generic Backend Pipeline (`apps/api`):** Symmetrical PDF validation/storage, early `11 MiB` body limit (`413` JSON envelope), non-blocking `AsyncSarvamAI` (`extract_pdf_to_model` & `extract_text_to_model`), `AsyncFirecrawl` URL scraper (with `APIError(422)` LinkedIn rejection & status/stub checks), two-step `InterviewPlanDraft` → `InterviewBrief` planner, idempotent demo presets, and `202 Accepted` REST endpoints with commit-then-enqueue ordering and per-user concurrency caps.
-- **Web App (`apps/web`):** Reusable upload/consent/status/polling primitives (`usePollingResource`, `PdfUploadDropzone`, `StatusChip`, `120s` upload timeout), idempotent Demo Presets, `/interviews/new` setup page, `/interviews/[id]` Plan Preview page, and updated `/dashboard`.
+Wire Caliber AI's Module 3 `InterviewBrief` directly into the Module 1 LiveKit + Sarvam voice interviewer inside a blind, full-viewport Zoom-inspired browser interview room featuring AI disclosure & versioned recording consent, a pre-call mic/speaker check, per-attempt rooms with an idempotent agent ownership handshake (`ready` → `in_progress` only after candidate + agent connect), a 60-second mid-call reconnect grace window, local-only `.local_runs/` recording export (keeping GCS upload & AI evaluation in Module 5), and targeted migration-first GCP Terraform/deploy parity.
 
 ## Architecture Decisions
 
-- **Sarvam Document AI `extract` over `parse + 105B` for PDFs (benchmarked on 5 real resumes across 4 layouts):** Single-call PDF → structured JSON (`5–11s`, no base64 icon bloat), using `AsyncSarvamAI` + `idempotency_key` identically for Resume PDFs and JD PDFs.
-- **Lenient extraction contracts + explicit usable-content check:** Because Sarvam Document AI returns `null` for absent fields, extracted lists coerce `None → []` via a shared `BeforeValidator` and extracted scalars are optional (`str | None = None`), followed by an explicit minimum-content validation step.
-- **`sarvam-105b` with `response_format={"type": "json_object"}` + schema-in-prompt + `InterviewPlanDraft`:** Avoids `json_schema strict=True` nested-array truncation; enforces explicit `max_tokens=4096`, `reasoning_effort="low"`, `finish_reason="length"` detection, and untrusted-input XML delimiters. The planner outputs a lenient `InterviewPlanDraft`, and Python code deterministically sanitizes keyterms/topic IDs/minutes and injects server-owned `brief_id`/`candidate_name`/`target_duration_min`/`past_mistakes=[]` to build the strict `InterviewBrief`.
-- **Three clean domain tables (`resumes`, `job_descriptions`, `interviews`):** Symmetrical Resume & JD flows; both PDFs stored permanently in GCS (`resumes/{user_id}/{id}.pdf`, `job-descriptions/{user_id}/{id}.pdf`); Python-side UTC `updated_at`; composite `(user_id, created_at DESC)` indexes only; lightweight list DTOs omitting large JSONB/`raw_text` payloads.
-- **Reliable ARQ worker semantics:** Commit DB row before enqueue (marking `failed` + returning `503` if Redis is down); short DB sessions closed during external I/O; conditional `UPDATE`s reclaiming `processing` on retry and ignoring mid-job deletes; explicit `Retry(defer=...)` for transient failures while `job_try < max_tries`; internal `asyncio.timeout(150)` below `job_timeout=180`; 5-minute `reap_stale_jobs` cron failing rows stuck >10 min; `keep_result=0` to keep exceptions/PII out of Redis.
-- **No GCS Signed URLs in Module 3:** Authenticated `multipart/form-data` through FastAPI (`max_body_size = 11 MiB`, Axios `120s` upload timeout) keeps full parity with `fake-gcs-server`.
+- **Per-Attempt Room Names & Deterministic Agent Ownership (`agent_job_id = "{job_id}:{nonce}"` — C1, C4, B1, B2, I-B):**
+  - `POST /api/interviews/{id}/join` on `ready` checks versioned consent (`CURRENT_RECORDING_CONSENT_VERSION = "v1"`), mints a per-attempt `livekit_room_name = f"interview-{id}-{nonce}"` when null, **keeps `status = "ready"`**, and returns a `5 min` dispatch token.
+  - `POST /api/interviews/{id}/end` on `ready` resets `livekit_room_name = None` under `FOR UPDATE` before deleting the old room, preventing cancel-vs-`/started` races and letting retries mint a brand-new room.
+  - Both `/context` and `/started` validate `(room_name, job_id, nonce)`: same `job_id` + same `nonce` returns idempotent `200` (safe on lost network responses); same `job_id` + different `nonce` returns `409 AGENT_RESTARTED` (catches LiveKit mid-call crash restarts at `/context` OR `/started` → agent posts `/ended` and deletes the room); stale room or different `job_id` returns `409 NOT_OWNER` (agent calls `ctx.shutdown()` only — never deletes the room or posts `/ended`).
+- **Pre-`/started` Build & Job-Level Started Guard (B3):** `apps/agent` builds `InterviewState`, `AgentSession` (`build_voice_session`), `tts.prewarm()`, and registers `ReconnectGraceController` handlers **before** `connect()` / `/started`. Once `/started` returns `200`, a job-level `started_confirmed` flag tracks ownership (independent of `ctx.primary_session`), checks immediate candidate presence, and wraps everything through `session.start(...)` so any post-`/started` failure still posts `/ended` and deletes the room.
+- **Triple-Layer Blind Interview Isolation (C2):**
+  1. UI never renders plan topics/questions/hints or live phase/topic indicators.
+  2. `GET /api/interviews/{id}` omits `interview_plan_json`.
+  3. `apps/agent` sets `session_host=False` on `session.start(...)` AND candidate tokens set `can_publish_data=False`, `can_publish_sources=["microphone"]`.
+- **Explicit Agent Dispatch + Deployment Parity (C3):** `apps/agent` registers `@server.rtc_session(agent_name="caliber-interviewer")`. `ApiSettings` adds `livekit_agent_deployment` (empty in GCP prod; `local` in local `.env` paired with `lk agent dev --deployment local`).
+- **Lock-Free Rejoin, `departure_timeout = grace + 30s`, & Early `/ended` (I1–I5, I10, M4):** Rejoin releases the DB row lock before calling `LiveKitAPI.room.list_rooms` (`503` on LiveKit errors; conditional `UPDATE` to `completed` only if room is gone). `departure_timeout` is `90s` (`60s` grace + `30s`). `ReconnectGraceController` starts the grace timer *before* `session.interrupt(force=True)`, wraps welcome-back `generate_reply` in `try/except`, pauses topic elapsed time while disconnected, enforces a hard `target_duration_min + 15m` cap, and `on_session_end` posts `/ended` **before** slow MP3 export. `DELETE` locks with `FOR UPDATE`.
+- **AI Disclosure & Versioned Recording Consent (C6, M2):** `PreCallLobby` discloses the AI interviewer and recording and requires `CURRENT_RECORDING_CONSENT_VERSION = "v1"` consent persisted on `interviews`. `IntroAgent` discloses Caliber AI's AI interviewer role; `WrapUpAgent` closes cleanly without promising an immediate Module 5 report.
+- **Full-Viewport Studio UI, Fresh-Refetch Branching & Safe Media Lifecycle (I7–I9, I11, I-A, I-C):** `/interviews/[id]/page.tsx` delegates layout chrome to the client shell so live calls occupy the full viewport. `<LiveKitRoom>` freezes `options` at Join and switches devices via `room.switchActiveDevice(...)`; uses `useVoiceAssistant()` and `useTranscriptions()`. On non-`DUPLICATE_IDENTITY` disconnect, the UI **always refetches `GET /api/interviews/{id}` fresh** before branching (so cached `ready` never misroutes normal endings), runs a dedicated 15s wrapping-up poller with idempotent `POST /end` fallback, and defines the 20s Retry button as `POST /end` → `POST /join`.
+- **Targeted Migration-First GCP Rollout & Zero-Manual-Secret Terraform (C5, I6, M1, M3):** `infra/scripts/deploy.sh` runs targeted `terraform apply -var=deploy_services=true -target='google_cloud_run_v2_job.migrate_auth[0]' -target='google_cloud_run_v2_job.migrate_api[0]'` and executes both migration jobs *before* full `terraform apply` rolling out services (when `SKIP_MIGRATE != "true"`). Terraform auto-generates `internal_api_secret`, wires IAM + `depends_on` for `api` and `agent` VM, and `docs/deployment.md` documents the no-active-interviews pre-deploy check + ephemeral `/tmp/caliber_runs` until Module 5.
 
-## Dependency Order & Task List (9 Bite-Sized Tasks)
+## Dependency Order & Task List (10 Bite-Sized Tasks)
 
 See [tasks/todo.md](./todo.md) for detailed acceptance criteria, file lists, and verification commands.
 
-### Phase 1: Shared Package, Infrastructure & Database
-- [x] **Task 1a** (`1240d0a`): Create `packages/caliber-shared` Pydantic schemas (`brief`, `resume`, `job_description`, `pydantic_to_doc_ai_schema`), wire `[tool.uv.sources]` workspace deps, and re-point `apps/agent/fixtures.py` to `caliber_shared`
-- [x] **Task 1b** (`c6ea015`): Add `fake-gcs-server` (`-scheme http`, `/storage`) & `redis:7-alpine` to `docker-compose.yml` + `.env.example`, implement `caliber_shared.storage.ObjectStorage` (explicit `api_endpoint`, `bucket.blob()`, async `to_thread`), and verify live emulator tests
-- [x] **Task 2** (`1da0da3`): Extend `apps/api` config (`config.py`), add modular SQLAlchemy `models/` package (`resumes`, `job_descriptions`, `interviews` w/ Python UTC timestamps & composite indexes), generate + apply Alembic migration, verify `alembic check` zero drift, and add real-Postgres test fixture
+### Phase 1: Backend Lifecycle, LiveKit Service & Endpoints (`apps/api`)
+- [x] **Task 1:** Add `livekit-api` dep, extend `ApiSettings` (incl. `livekit_agent_deployment`) & `.env.example`, add `in_progress`/`completed` statuses + nullable room/`agent_job_id`/timing/recording-consent columns via Alembic, and extend `reap_stale_jobs` cron
+- [x] **Task 2:** Build `LiveKitService` (`5 min` restricted tokens: `can_publish_data=False`, mic-only, `departure_timeout=grace+30`, `deployment`, `list_rooms`, `delete_room`) and hidden fail-closed `/internal/interviews/{id}/{context,started,ended}` endpoints implementing the full ownership table + tests
+- [x] **Task 3:** Make `GET /api/interviews/{id}` blind, add `POST /join` (versioned consent + per-attempt room + keeps `ready` + lock-free rejoin) & `POST /end` (resets room on `ready` & closes `in_progress`), lock `DELETE` with `FOR UPDATE`, and add real-Postgres route + concurrency tests
 
-### Phase 2: Generic Services, ARQ Worker & REST API (`apps/api`)
-- [x] **Task 3** (`70212be`): Build generic intake & AI services (`pdf_intake`, `url_validation` raising `APIError(422)`, `sarvam_extract` w/ `AsyncSarvamAI`, `firecrawl_client` w/ `AsyncFirecrawl`, two-step `planner`, idempotent `demo_presets`) + unit tests
-- [x] **Task 4** (`82e3493`): Add Redis + ARQ `JobQueue` (resilient startup + early `11 MiB` 413 body limit in `main.py`) & modular `worker/` package (3 jobs + `reap_stale_jobs` cron, short DB sessions, `Retry(defer=...)`, `asyncio.timeout(150)`, `keep_result=0`) + worker tests
-- [x] **Task 5** (delivered across Vertical Slices 1–3): Implement authenticated REST routes (`/api/resumes`, `/api/job-descriptions`, `/api/demo/presets`, `/api/interviews`) with commit→enqueue ordering, per-user concurrency cap (`429`), GCS-first delete, lightweight list DTOs, and real-Postgres route tests
+### Checkpoint 1: Backend API Verified
+- [x] `alembic upgrade head` & `alembic check` clean; all `caliber-api` tests and `ruff` checks pass
 
-### Checkpoint: Backend Pipeline Verified
-- [x] All `caliber-shared`, `caliber-api` (unit + real-Postgres + emulator), and `caliber-agent` tests, `alembic check`, and `ruff` checks pass
-- [x] Local FastAPI + ARQ worker + Redis + `fake-gcs-server` + Postgres verified live
+### Phase 2: Voice Agent Context Wiring, Security & 60s Reconnect Grace (`apps/agent`)
+- [x] **Task 4:** Add `httpx` dep, extend `AgentSettings` (`env_ignore_empty=True`), add `InterviewState.interview_id` + topic timer pause/resume, build `InternalApiClient` (`/context`, `/started`, `/ended` with typed ownership errors) + mocked unit tests
+- [x] **Task 5a:** Wire explicit `agent_name`, ownership-checked `/context`, pre-`/started` session/handler construction, `connect` → `wait_for_participant` → idempotent `/started` handshake with job-level started flag, `session_host=False`, `/ended` before MP3 export, AI disclosure & Module 4 wrap-up prompts, and standalone fixture fallback
+- [x] **Task 5b:** Build `ReconnectGraceController` (registered pre-start, immediate candidate check post-`/started`, timer-first + `interrupt(force=True)`, safe welcome-back `try/except`, `ROOM_DELETED` fast shutdown, paused topic timer, max-call-duration cap) + comprehensive `test_reconnect.py`
 
-### Phase 3: Web UI, Plan Preview & Live E2E Verification (`apps/web`)
-- [x] **Task 6a** (`f554a1b`, Slice 1): Build shared frontend intake primitives (`intake-api.ts` w/ `120s` upload timeout, `usePollingResource`, `PdfUploadDropzone` w/ DPDP consent checkbox, `StatusChip`) and the `/interviews/new` page shell + Resume intake flow
-- [x] **Task 6b** (`557ee53` + Slice 3): Add Job Description 3-tab intake (URL w/ instant LinkedIn rejection, PDF, Text), idempotent Demo Quick-Fill bar, duration picker, and "Generate Interview Plan" action on `/interviews/new`
-- [x] **Task 7** (Slice 3): Build `/interviews/[id]` Plan Preview page (with failed-state re-post retry), update `/dashboard` with Recent Interviews + New Interview CTA, run full live E2E verification, and update `docs/code-map.md` & `README.md`
+### Checkpoint 2: Backend + Agent Integration Verified
+- [x] All `caliber-shared`, `caliber-api`, and `caliber-agent` tests and `ruff` checks pass
+- [x] Standalone `lk agent console` / `lk agent debugger` verified working via local fixture fallback
 
-### Checkpoint: Module 3 (`resume-jd-intake`) Complete
-- [x] Foundation tasks (1a–4) and Vertical Slices 1–3 reviewed, tested, and verified with user sign-off gates
-- [x] Full regression sweep passes across `caliber-shared`, `caliber-api`, `caliber-agent`, and `web`
-- [x] Live full-stack E2E flows verified across Resume PDF (Sarvam Doc AI), JD URL (Firecrawl + `sarvam-105b`), JD PDF, JD Text, LinkedIn rejection, Demo Presets, and Interview Plan Preview (`sarvam-105b` → strict `InterviewBrief`)
+### Phase 3: Blind Pre-Call Check & Full-Viewport Zoom-Style Live Room UI (`apps/web`)
+- [x] **Task 6:** Install `livekit-client` & `@livekit/components-react`, update `intake-api.ts` & `StatusChip`, build `useAudioDevices` hook (live mic meter + speaker chime + device pickers w/ `setSinkId` fallback), and build `PreCallLobby` (AI disclosure, versioned recording consent checkbox, fast Rejoin mode)
+- [x] **Task 7a:** Build modular Zoom-style live call components (`CallStageCanvas` w/ `useVoiceAssistant`, `CaptionsDrawer` w/ `useTranscriptions`, `CallControlDock` w/ `switchActiveDevice`, `LiveInterviewStage` w/ frozen options + 20s `/end`→`/join` Retry + `DUPLICATE_IDENTITY`/fresh-refetch disconnect flow, `InterviewCompleteView`)
+- [x] **Task 7b:** Update `/interviews/[id]/page.tsx` (title + full-viewport chrome control) & `interview-plan-client.tsx` state machine (with fresh-refetch branching & dedicated 15s wrapping-up poller + `/end` fallback), remove Module 4 placeholder on `/dashboard`, update `RecentInterviewsCard` & `/interviews/new` copy
+
+### Checkpoint 3: Frontend Build & Local Live E2E Verified
+- [x] `pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build` pass cleanly
+- [x] Full-stack local browser voice interview verified live with `lk agent dev --deployment local`
+
+### Phase 4: Zero-Downtime GCP Terraform/Deploy Parity & Docs Sync
+- [x] **Task 8:** Wire `INTERNAL_API_SECRET`, `API_BASE_URL`, `LIVEKIT_*`, `LIVEKIT_AGENT_NAME`, `LIVEKIT_AGENT_DEPLOYMENT=""`, `RECONNECT_GRACE_SECONDS`, and `depends_on` in `infra/terraform/`; update `infra/scripts/deploy.sh` with targeted migration-first rollout; update `docs/deployment.md`, `docs/code-map.md`, `docs/architecture.md`, and `README.md`
+
+### Checkpoint 4: Module 4 Complete & Production-Deploy Ready
+- [x] Full regression sweep passes across `caliber-shared`, `caliber-api`, `caliber-agent`, `web`, `terraform validate`, and `bash -n infra/scripts/deploy.sh`
+- [ ] Ready for user approval to deploy and smoke-test in GCP production
+
+## Parallelization Notes
+
+- **Sequential dependencies:** Task 1 → Task 2 → Task 3; Task 4 → Task 5a → Task 5b; Task 6 → Task 7a → Task 7b.
+- **Parallelizable:** After Task 2–3 lock backend contracts, Phase 2 (`apps/agent`, Tasks 4–5b) and Phase 3 (`apps/web`, Tasks 6–7a) can proceed independently; Task 8 (Terraform/deploy) depends only on Task 1 & Task 5b (env contract finalized) and is independent of Phase 3 UI work.
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| ARQ doesn't retry plain exceptions & `job_timeout` raises `CancelledError` stranding rows | High | Explicit `Retry(defer=...)` on transient errors while `job_try < max_tries`; internal `asyncio.timeout(150)` below `job_timeout=180`; 5-min `reap_stale_jobs` cron; retries reclaim `processing` rows. |
-| Sarvam Doc AI returns `null` for missing lists/scalars | High | Shared `BeforeValidator` (`None → []`), optional scalars on extraction models, and explicit post-extraction usable-content validation. |
-| `STORAGE_EMULATOR_HOST` in `.env` not exported to `os.environ` & `get_blob()` follows `0.0.0.0` | High | Pass `api_endpoint` explicitly via `client_options`, use `AnonymousCredentials`, and always use `bucket.blob()`. |
-| Blocking sync SDK calls freeze FastAPI/ARQ event loop | High | Require `AsyncSarvamAI` and `AsyncFirecrawl`, and wrap every `google-cloud-storage` call in `asyncio.to_thread`. |
-| Oversized uploads buffered before auth & Axios 10s timeout kills slow PDF uploads | Med | Early `11 MiB` body cap returning `413` JSON envelope w/ CORS; `120s` per-request Axios timeout for PDF uploads. |
-| `fake-gcs-server` defaults to HTTPS and persists to `/storage` | Med | Explicit `-scheme http -port 4443` command and volume mount at `/storage` with `/_internal/healthcheck`. |
-| Pydantic validator errors flattened by `errors.py` (hiding LinkedIn error copy) | Med | Validate JD URL in route/service raising `APIError(422, code="UNSUPPORTED_URL", message=...)` directly. |
-| `sarvam-105b` prompt injection or invalid keyterms/topic IDs | Med | Delimit untrusted text in XML tags; produce lenient `InterviewPlanDraft` and assemble/sanitize strict `InterviewBrief` in Python code. |
-| Mid-job row deletion or DB commit/enqueue race | Med | Commit before enqueue (mark `failed` + `503` on enqueue failure); short worker DB sessions with conditional `UPDATE`s; GCS-first delete on `DELETE`. |
+| Double-click `/join`, lost `/started` response, stale job, or mid-call crash restart burns or kills interview | High | Per-attempt `livekit_room_name` reset on `ready` `/end`, plus `agent_job_id` (`job_id:nonce`) ownership table across `/context` & `/started` distinguishing idempotent retries (`200`), crash restarts (`409 AGENT_RESTARTED`), and stale jobs (`409 NOT_OWNER`). |
+| Exception or disconnect between `/started` and `session.start()` strands row `in_progress` | High | Build session & register handlers before `/started`; check immediate candidate presence post-`/started`; track job-level `started_confirmed` flag so `except` & `on_session_end` always post `/ended` + delete room. |
+| `lk.agent.session` broadcasts tool outputs (`advance_topic`) or `get_agent_info` leaks hints | High | Pass `session_host=False` to `session.start(...)` and set `can_publish_data=False` + `can_publish_sources=["microphone"]` in candidate JWT. |
+| Local `lk agent dev` (CLI >= 2.19) registers random `dev-*` deployment and never receives jobs | High | Add `LIVEKIT_AGENT_DEPLOYMENT` setting (empty in prod, `local` in local `.env`) and run `lk agent dev --deployment local`. |
+| Stale cached `ready` status in UI misroutes normal call endings to "Couldn't start" | High | Always refetch `GET /api/interviews/{id}` fresh on disconnect before branching; dedicated 15s wrapping-up poller calls idempotent `POST /end` if still `in_progress`. |
+| `deploy.sh` rolls out code referencing new columns before Alembic runs | High | Run targeted `terraform apply` for `migrate_auth[0]` + `migrate_api[0]` and execute both jobs before full `terraform apply` (all new columns nullable). |
+| Missing AI disclosure or voice recording consent (DPDP / policy) | High | Disclose AI interviewer in lobby + `IntroAgent` greeting; require & persist versioned consent (`CURRENT_RECORDING_CONSENT_VERSION = "v1"`) before `/join`; note Legal/Compliance gate before real external users. |
+| Mid-call device switch recreates `<LiveKitRoom>` and drops the call | Med | Freeze `LiveKitRoom` `options` at Join and switch devices exclusively via `room.switchActiveDevice(...)`. |
 
 ## Open Questions
 
-None — Module 3 (`resume-jd-intake`) is implemented, Opus 5.6 review findings are remediated, and live E2E verification is complete.
+None — all specification and Opus 5.6 `xhigh` two-pass review items resolved.

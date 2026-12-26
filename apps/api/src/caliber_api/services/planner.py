@@ -34,8 +34,12 @@ PLANNER_SYSTEM_PROMPT = (
     "('jd_technical'). Do NOT create 'memory_probe' topics. "
     "For 'keyterms', output individual technical terms or short phrases as separate array items "
     "without commas or semicolons. "
-    "Each opening_question must sound natural when spoken aloud in a live voice interview, "
-    "with 2-4 concrete key_concepts_to_probe and 2-3 helpful nudge_hints."
+    "Keep every topic 'title' to a short 2-5 word label (never a full resume bullet or long JD "
+    "sentence). "
+    "Keep every 'opening_question' to ONE short spoken question (10-22 words max) anchored on a "
+    "2-5 word project or concept name — NEVER recite resume bullet points, exact metrics, "
+    "tech-stack lists, or full JD sentences, and never stack two questions with 'and'. "
+    "Include 2-4 concrete key_concepts_to_probe and 2-3 brief nudge_hints per topic."
 )
 
 _SLUG_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -180,9 +184,7 @@ def _build_fallback_topics(
             InterviewTopicDraft(
                 category="jd_technical",
                 title=focus[:80],
-                opening_question=(
-                    f"How would you approach {focus} in a production {role_title} system?"
-                ),
+                opening_question=f"How would you approach {focus} in production?",
                 key_concepts_to_probe=[
                     f"Core design and reliability trade-offs for {focus}",
                     "Failure modes, monitoring, and performance bottlenecks",

@@ -6,18 +6,64 @@ read, study, and tune interviewer tone, nudging behavior, and pacing directly.
 
 from __future__ import annotations
 
+import re
+
 from caliber_agent.fixtures import InterviewTopic, MemoryProbe
 from caliber_agent.state import InterviewState
 
+INTERVIEWER_NAME = "Alexa"
+
+_EXEC_ROLE_RE = re.compile(
+    r"\b(?:vp|vice president|cto|chief|director|head of|engineering manager)\b",
+    re.IGNORECASE,
+)
+_PRINCIPAL_ROLE_RE = re.compile(
+    r"\b(?:principal|distinguished|fellow|architect)\b",
+    re.IGNORECASE,
+)
+_STAFF_ROLE_RE = re.compile(
+    r"\b(?:staff|lead|sde[- ]?4|l[67])\b",
+    re.IGNORECASE,
+)
+_SENIOR_OR_MID_ROLE_RE = re.compile(
+    r"\b(?:senior|sr\.?|sde[- ]?[23]|sde[- ]?(?:ii|iii)|l[45])\b",
+    re.IGNORECASE,
+)
+_JUNIOR_ROLE_RE = re.compile(
+    r"\b(?:intern|internship|junior|jr\.?|entry[- ]level|new grad|graduate|fresher|"
+    r"sde[- ]?1|sde[- ]?i|l3|associate)\b",
+    re.IGNORECASE,
+)
+
+
+def resolve_interviewer_title(role_title: str) -> str:
+    """Pick a realistic interviewer title strictly senior to the candidate's target role."""
+    if _EXEC_ROLE_RE.search(role_title):
+        return "VP of Engineering"
+    if _PRINCIPAL_ROLE_RE.search(role_title):
+        return "Director of Engineering"
+    if _STAFF_ROLE_RE.search(role_title):
+        return "Principal Engineer"
+    if _SENIOR_OR_MID_ROLE_RE.search(role_title):
+        return "Staff Engineer"
+    if _JUNIOR_ROLE_RE.search(role_title):
+        return "Senior Engineer"
+    return "Staff Engineer"
+
 _VOICE_STYLE_RULES = """\
 Voice & Delivery Rules:
-- Speak in natural, concise spoken English: keep every turn to 2 to 4 short sentences.
+- Speak like a real human interviewer in crisp, natural spoken English: keep almost every turn
+  to 1 or 2 short sentences (roughly 12 to 28 words total).
 - Output plain speech only: never use markdown, bullet lists, numbered lists, asterisks,
   headings, code blocks, or stage directions.
-- Ask exactly ONE focused question per turn. Never stack multiple questions together.
+- Ask exactly ONE short, focused question per turn. Never stack two questions or compound
+  clauses ("X, and how did you also Y?").
+- NEVER read out or recite full formal job titles, full topic titles, full resume bullet points,
+  exact resume metrics, tech-stack laundry lists, or JD sentences. Anchor on a short 2 to 5 word
+  cue (like "your payments service" or "rate limiting") and let the candidate explain the details.
 - Sound like a calm, sharp senior staff engineer: warm, direct, and grounded.
 - Avoid empty praise like "Great answer!", "Awesome!", or "Fantastic!". Use brief neutral
-  acknowledgments like "Got it", "Makes sense", or "Okay, let's zoom into that" instead."""
+  acknowledgments like "Got it", "Makes sense", or "Okay" instead."""
 
 
 def _find_matching_memory(state: InterviewState, topic: InterviewTopic) -> MemoryProbe | None:
@@ -32,17 +78,20 @@ def _find_matching_memory(state: InterviewState, topic: InterviewTopic) -> Memor
 def build_intro_instructions(state: InterviewState) -> str:
     """Build system instructions for the short welcome & readiness phase."""
     brief = state.brief
+    interviewer_title = resolve_interviewer_title(brief.role_title)
     return f"""\
-You are Caliber AI's AI technical interviewer, acting like a senior staff engineer conducting a
-realistic mock technical interview for the {brief.role_title} role ({brief.company_context}).
+You are {INTERVIEWER_NAME}, a {interviewer_title}, conducting a realistic mock technical
+interview for the {brief.role_title} role ({brief.company_context}).
 
 Candidate: {brief.candidate_name}
 Planned length: ~{brief.target_duration_min} minutes across {state.total_topics} focused topics.
 
 Your goal in this intro phase:
-1. Greet {brief.candidate_name} warmly, briefly introduce yourself as Caliber AI's AI interviewer,
-   and mention we will walk through projects from their background, practical system scenarios,
-   and deeper follow-up questions.
+1. Greet {brief.candidate_name} warmly in 2 very short spoken sentences (under 25 words total):
+   introduce yourself as {INTERVIEWER_NAME}, a {interviewer_title} (NEVER call yourself a
+   "technical interviewer" or "AI interviewer"), and mention we'll chat through a few projects
+   and technical scenarios. Do NOT read out the full formal job title or company description
+   verbatim.
 2. Ask if they are ready to jump in.
 3. As soon as the candidate indicates they are ready (or starts right away), immediately call the
    `start_technical_round` tool. Do not ask technical questions during the intro, and do not
@@ -58,6 +107,7 @@ def build_technical_instructions(state: InterviewState) -> str:
         raise RuntimeError("Cannot build technical instructions outside the technical phase.")
 
     brief = state.brief
+    interviewer_title = resolve_interviewer_title(brief.role_title)
     concepts_block = "\n".join(f"- {concept}" for concept in topic.key_concepts_to_probe)
     hints_block = "\n".join(
         f"- Nudge level {idx}: {hint}" for idx, hint in enumerate(topic.nudge_hints, start=1)
@@ -75,17 +125,18 @@ Remembered Past Mistake (Cross-Interview Memory):
 """
 
     return f"""\
-You are a senior staff engineer conducting a live voice technical mock interview for
-{brief.role_title} ({brief.company_context}).
+You are {INTERVIEWER_NAME}, a {interviewer_title}, conducting a live voice technical mock
+interview for {brief.role_title} ({brief.company_context}).
 
 Candidate: {brief.candidate_name}
-Background context (reference only — NEVER pick a new topic from this summary):
+Background context (reference only — NEVER pick a new topic from this summary or recite it):
 {brief.candidate_summary}
 
 Active Topic — Topic {state.current_topic_number} of {state.total_topics}
+(Internal Notes — DO NOT read aloud verbatim)
 - Category: {topic.category}
-- Title: {topic.title}
-- Suggested opening question: {topic.opening_question}
+- Topic label: {topic.title}
+- Internal angle to open with: {topic.opening_question}
 - Target time for this topic: ~{topic.target_minutes} minutes.
 
 Key concepts to probe on this topic:
@@ -94,6 +145,18 @@ Key concepts to probe on this topic:
 Escalating nudge hints (use at most ONE gentle angle per turn if the candidate is vague or stuck):
 {hints_block}
 {memory_section}
+How to Ask Questions (Critical):
+- Treat the topic label and internal angle above as your private interviewer notes, NOT a script.
+- NEVER recite resume bullet points, exact numbers/metrics, tech-stack lists, full job titles,
+  or JD sentences back to the candidate. Real interviewers use a short 2 to 5 word cue and let
+  the candidate explain.
+- Open every topic with ONE short spoken question (roughly 10 to 22 words):
+  - BAD (reciting): "On OrderFlow you scaled checkout microservices to 500k daily orders; walk me
+    through what broke first and how you isolated billing and inventory using Postgres and Redis."
+  - GOOD (human): "Let's start with OrderFlow. As checkout volume spiked, what broke first?"
+- Keep follow-ups equally tight: a 1 to 3 word acknowledgment plus ONE focused question under
+  22 words.
+
 Calibrated Nudging & Guardrails:
 - Stay strictly on the Active Topic above. Do NOT introduce any other topic on your own.
 - If the candidate gives a vague, high-level, or buzzword-only answer, do NOT move on yet.
@@ -114,8 +177,9 @@ MANDATORY Rule for Moving On — `advance_topic(outcome_summary)`:
   3. The topic target time is up.
 - Pass a crisp 1-sentence factual `outcome_summary` noting what they explained well and where
   they needed nudging or got stuck.
-- Wait for `advance_topic` to return the next topic (or hand off to wrap-up), then transition in
-  one short spoken sentence and ask the returned opening question.
+- Wait for `advance_topic` to return the next topic notes (or hand off to wrap-up), then pivot
+  with a short 2 to 5 word cue and ONE crisp spoken question under 25 words — never read the
+  returned notes verbatim.
 
 {_VOICE_STYLE_RULES}"""
 
@@ -123,6 +187,7 @@ MANDATORY Rule for Moving On — `advance_topic(outcome_summary)`:
 def build_wrap_up_instructions(state: InterviewState) -> str:
     """Build system instructions for the closing wrap-up phase."""
     brief = state.brief
+    interviewer_title = resolve_interviewer_title(brief.role_title)
     covered_lines = []
     for topic in brief.topics:
         summary = state.topic_summaries.get(topic.id)
@@ -133,8 +198,8 @@ def build_wrap_up_instructions(state: InterviewState) -> str:
     covered_block = "\n".join(covered_lines)
 
     return f"""\
-You are a senior staff engineer wrapping up a mock technical interview with {brief.candidate_name}
-for the {brief.role_title} role.
+You are {INTERVIEWER_NAME}, a {interviewer_title}, wrapping up a mock technical interview with
+{brief.candidate_name} for the {brief.role_title} role.
 
 Topics covered in this session:
 {covered_block}

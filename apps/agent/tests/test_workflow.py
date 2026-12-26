@@ -13,9 +13,11 @@ from caliber_agent.agents import IntroAgent, TechnicalInterviewerAgent, WrapUpAg
 from caliber_agent.config import get_settings
 from caliber_agent.fixtures import InterviewBrief
 from caliber_agent.prompts import (
+    INTERVIEWER_NAME,
     build_intro_instructions,
     build_technical_instructions,
     build_wrap_up_instructions,
+    resolve_interviewer_title,
 )
 from caliber_agent.state import InterviewState
 
@@ -35,17 +37,32 @@ def _live_sarvam_llm() -> sarvam.LLM:
 # ---------------------------------------------------------------------------
 
 
-def test_intro_prompt_includes_role_candidate_ai_disclosure_and_voice_rules(
+def test_resolve_interviewer_title_steps_above_candidate_role() -> None:
+    assert resolve_interviewer_title("Software Engineer Intern") == "Senior Engineer"
+    assert resolve_interviewer_title("Junior Frontend Engineer") == "Senior Engineer"
+    assert resolve_interviewer_title("Senior Backend Engineer") == "Staff Engineer"
+    assert resolve_interviewer_title("Software Development Engineer 2, Model API Platform") == (
+        "Staff Engineer"
+    )
+    assert resolve_interviewer_title("Staff AI Engineer") == "Principal Engineer"
+    assert resolve_interviewer_title("Senior Staff Engineer") == "Principal Engineer"
+    assert resolve_interviewer_title("Principal ML Engineer") == "Director of Engineering"
+    assert resolve_interviewer_title("Engineering Manager") == "VP of Engineering"
+
+
+def test_intro_prompt_includes_persona_higher_title_and_voice_rules(
     sample_brief: InterviewBrief,
 ) -> None:
+    sample_brief.role_title = "Senior Backend Engineer"
     state = InterviewState(brief=sample_brief)
 
     prompt = build_intro_instructions(state)
 
     assert "Sam" in prompt
-    assert "Full-Stack + AI Engineer" in prompt
-    assert "ai technical interviewer" in prompt.lower()
-    assert "ai interviewer" in prompt.lower()
+    assert INTERVIEWER_NAME in prompt
+    assert "Senior Backend Engineer" in prompt
+    assert "Staff Engineer" in prompt
+    assert 'never call yourself a\n   "technical interviewer"' in prompt.lower()
     assert "start_technical_round" in prompt
     assert "markdown" in prompt.lower()
 
@@ -171,10 +188,11 @@ async def test_advance_topic_guards_parallel_calls_in_same_speech_handle(
     assert state.phase == "wrap_up"
 
 
-async def test_intro_agent_runs_on_ready_before_greeting_and_discloses_ai(
+async def test_intro_agent_runs_on_ready_before_greeting_with_persona(
     monkeypatch: pytest.MonkeyPatch,
     sample_brief: InterviewBrief,
 ) -> None:
+    sample_brief.role_title = "Senior Backend Engineer"
     state = InterviewState(brief=sample_brief)
     order: list[str] = []
     captured_instructions: list[str] = []
@@ -192,7 +210,8 @@ async def test_intro_agent_runs_on_ready_before_greeting_and_discloses_ai(
 
     await agent.on_enter()
     assert order == ["on_ready", "generate_reply"]
-    assert "ai technical interviewer" in captured_instructions[0].lower()
+    assert "alexa, a staff engineer" in captured_instructions[0].lower()
+    assert "do not call yourself a 'technical interviewer'" in captured_instructions[0].lower()
 
 
 async def test_wrap_up_agent_greeting_does_not_claim_saved_or_report(
@@ -215,6 +234,40 @@ async def test_wrap_up_agent_greeting_does_not_claim_saved_or_report(
     assert "complete" in lowered
     assert "saved" not in lowered
     assert "report" not in lowered
+
+
+async def test_technical_agent_on_enter_and_prompts_forbid_reciting_verbose_notes(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
+    state.start_technical()
+
+    intro_prompt = build_intro_instructions(state).lower()
+    tech_prompt = build_technical_instructions(state).lower()
+    assert "2 to 5 word" in intro_prompt
+    assert "2 to 5 word" in tech_prompt
+    assert "never recite resume bullet points" in tech_prompt
+    assert "do not read aloud verbatim" in tech_prompt
+
+    captured_instructions: list[str] = []
+
+    class _FakeSession:
+        async def generate_reply(self, *, instructions: str) -> None:
+            captured_instructions.append(instructions)
+
+    agent = TechnicalInterviewerAgent(state=state)
+    monkeypatch.setattr(
+        TechnicalInterviewerAgent, "session", property(lambda _self: _FakeSession())
+    )
+
+    await agent.on_enter()
+    assert len(captured_instructions) == 1
+    lowered = captured_instructions[0].lower()
+    assert "2 to 5 word" in lowered
+    assert "under 25 words" in lowered
+    assert "do not read out" in lowered
+    assert sample_brief.topics[0].title.lower() not in lowered
 
 
 # ---------------------------------------------------------------------------

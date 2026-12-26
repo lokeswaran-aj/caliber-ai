@@ -11,9 +11,11 @@ from collections.abc import Awaitable, Callable
 from livekit.agents import Agent, ChatContext, ChatMessage, RunContext, function_tool
 
 from caliber_agent.prompts import (
+    INTERVIEWER_NAME,
     build_intro_instructions,
     build_technical_instructions,
     build_wrap_up_instructions,
+    resolve_interviewer_title,
 )
 from caliber_agent.state import InterviewState
 
@@ -31,16 +33,20 @@ class IntroAgent(Agent):
             instructions=build_intro_instructions(state),
             chat_ctx=chat_ctx,
         )
+        self._state = state
         self._on_ready = on_ready
 
     async def on_enter(self) -> None:
         if self._on_ready is not None:
             await self._on_ready()
+        interviewer_title = resolve_interviewer_title(self._state.brief.role_title)
         await self.session.generate_reply(
             instructions=(
-                "Greet the candidate warmly in two or three short spoken sentences, briefly "
-                "introduce yourself as Caliber AI's AI technical interviewer for this role, "
-                "mention the interview format, and ask if they are ready to start."
+                "Greet the candidate warmly in two very short spoken sentences (under 25 words "
+                f"total): introduce yourself as {INTERVIEWER_NAME}, a {interviewer_title} (do NOT "
+                "call yourself a 'technical interviewer' or 'AI interviewer'), briefly say we'll "
+                "chat through a few projects and technical scenarios without reciting the full "
+                "formal job title or company summary, and ask if they are ready to start."
             )
         )
 
@@ -80,8 +86,10 @@ class TechnicalInterviewerAgent(Agent):
             return
         await self.session.generate_reply(
             instructions=(
-                f"Transition smoothly in one brief phrase into topic 1 ({topic.title}) and "
-                "ask the opening question naturally in plain speech."
+                "Start topic 1 naturally in 1 or 2 short spoken sentences (under 25 words total). "
+                "Use only a brief 2 to 5 word cue from your active topic notes and ask ONE crisp "
+                "opening question — do NOT read out the full topic title, resume bullets, "
+                "metrics, or internal angle verbatim."
             )
         )
 
@@ -144,8 +152,10 @@ class TechnicalInterviewerAgent(Agent):
         next_topic = state.current_topic
         assert next_topic is not None
         return (
-            f"Advanced to topic {state.current_topic_number} of {state.total_topics}: "
-            f"{next_topic.title}. Opening question: {next_topic.opening_question}"
+            f"Advanced to topic {state.current_topic_number} of {state.total_topics} "
+            f"(internal label: {next_topic.title}; internal angle: {next_topic.opening_question}). "
+            "Pivot with a 2 to 5 word cue and ONE short spoken question under 25 words — do NOT "
+            "recite the label, resume bullets, metrics, or internal angle verbatim."
         )
 
 

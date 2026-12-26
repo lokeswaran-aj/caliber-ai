@@ -769,6 +769,8 @@ async def test_generate_interview_brief_end_to_end_with_mocked_extractor() -> No
     sent_text = call_kwargs["text"]
     sent_system = call_kwargs["system_prompt"]
     assert "15 minutes" in sent_system
+    assert "2-5 word" in sent_system
+    assert "never recite resume bullet points" in sent_system.lower()
     assert "aarav.private@example.com" not in sent_text
     assert "+91-9876543210" not in sent_text
     assert "Mysuru" not in sent_text

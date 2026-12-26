@@ -114,6 +114,34 @@ resource "google_secret_manager_secret_iam_member" "api_redis_url" {
   member    = "serviceAccount:${google_service_account.api.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "api_livekit_url" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.livekit_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "api_livekit_api_key" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.livekit_api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "api_livekit_api_secret" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.livekit_api_secret.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "api_internal_api_secret" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.internal_api_secret.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "worker_database_url" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.database_url.secret_id
@@ -166,6 +194,13 @@ resource "google_secret_manager_secret_iam_member" "agent_livekit_api_key" {
 resource "google_secret_manager_secret_iam_member" "agent_livekit_api_secret" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.livekit_api_secret.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.agent.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "agent_internal_api_secret" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.internal_api_secret.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.agent.email}"
 }

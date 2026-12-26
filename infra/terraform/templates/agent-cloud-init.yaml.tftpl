@@ -12,6 +12,9 @@ write_files:
       REGION="${region}"
       AGENT_IMAGE="${agent_image}"
       SARVAM_TTS_SPEAKER="${sarvam_tts_speaker}"
+      API_BASE_URL="${api_base_url}"
+      LIVEKIT_AGENT_NAME="${livekit_agent_name}"
+      RECONNECT_GRACE_SECONDS="${reconnect_grace_seconds}"
       ENV_FILE="/run/caliber-agent.env"
       DOCKER_CFG_DIR="/run/caliber-docker"
 
@@ -60,6 +63,7 @@ write_files:
       LIVEKIT_URL_VAL="$(fetch_secret "${livekit_url_secret}" "$${ACCESS_TOKEN}")"
       LIVEKIT_API_KEY_VAL="$(fetch_secret "${livekit_api_key_secret}" "$${ACCESS_TOKEN}")"
       LIVEKIT_API_SECRET_VAL="$(fetch_secret "${livekit_api_secret_secret}" "$${ACCESS_TOKEN}")"
+      INTERNAL_API_SECRET_VAL="$(fetch_secret "${internal_api_secret_secret}" "$${ACCESS_TOKEN}")"
 
       umask 077
       : > "$${ENV_FILE}"
@@ -68,6 +72,10 @@ write_files:
         printf 'LIVEKIT_URL=%s\n' "$${LIVEKIT_URL_VAL}"
         printf 'LIVEKIT_API_KEY=%s\n' "$${LIVEKIT_API_KEY_VAL}"
         printf 'LIVEKIT_API_SECRET=%s\n' "$${LIVEKIT_API_SECRET_VAL}"
+        printf 'INTERNAL_API_SECRET=%s\n' "$${INTERNAL_API_SECRET_VAL}"
+        printf 'API_BASE_URL=%s\n' "$${API_BASE_URL}"
+        printf 'LIVEKIT_AGENT_NAME=%s\n' "$${LIVEKIT_AGENT_NAME}"
+        printf 'RECONNECT_GRACE_SECONDS=%s\n' "$${RECONNECT_GRACE_SECONDS}"
         printf 'RUNS_DIR=/tmp/caliber_runs\n'
         if [[ -n "$${SARVAM_TTS_SPEAKER}" ]]; then
           printf 'SARVAM_TTS_SPEAKER=%s\n' "$${SARVAM_TTS_SPEAKER}"

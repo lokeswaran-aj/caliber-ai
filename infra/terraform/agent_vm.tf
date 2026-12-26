@@ -5,14 +5,18 @@ data "google_compute_image" "cos" {
 
 locals {
   agent_user_data = templatefile("${path.module}/templates/agent-cloud-init.yaml.tftpl", {
-    project_id                = var.project_id
-    region                    = var.region
-    agent_image               = local.agent_image
-    sarvam_tts_speaker        = var.sarvam_tts_speaker
-    sarvam_api_key_secret     = google_secret_manager_secret.sarvam_api_key.secret_id
-    livekit_url_secret        = google_secret_manager_secret.livekit_url.secret_id
-    livekit_api_key_secret    = google_secret_manager_secret.livekit_api_key.secret_id
-    livekit_api_secret_secret = google_secret_manager_secret.livekit_api_secret.secret_id
+    project_id                 = var.project_id
+    region                     = var.region
+    agent_image                = local.agent_image
+    sarvam_tts_speaker         = var.sarvam_tts_speaker
+    api_base_url               = local.api_run_url
+    livekit_agent_name         = "caliber-interviewer"
+    reconnect_grace_seconds    = "60"
+    sarvam_api_key_secret      = google_secret_manager_secret.sarvam_api_key.secret_id
+    livekit_url_secret         = google_secret_manager_secret.livekit_url.secret_id
+    livekit_api_key_secret     = google_secret_manager_secret.livekit_api_key.secret_id
+    livekit_api_secret_secret  = google_secret_manager_secret.livekit_api_secret.secret_id
+    internal_api_secret_secret = google_secret_manager_secret.internal_api_secret.secret_id
   })
 }
 
@@ -83,6 +87,8 @@ resource "google_compute_instance" "agent" {
     google_secret_manager_secret_iam_member.agent_livekit_url,
     google_secret_manager_secret_iam_member.agent_livekit_api_key,
     google_secret_manager_secret_iam_member.agent_livekit_api_secret,
+    google_secret_manager_secret_iam_member.agent_internal_api_secret,
+    google_secret_manager_secret_version.internal_api_secret,
   ]
 }
 

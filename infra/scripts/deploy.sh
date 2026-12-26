@@ -187,19 +187,23 @@ else
   echo "==> [5/8] Skipping image build (SKIP_BUILD=true, image_tag=${IMAGE_TAG})"
 fi
 
-echo "==> [6/8] Deploying Cloud Run services, Load Balancer, migration jobs, and LiveKit agent VM"
-terraform -chdir="${TF_DIR}" apply -input=false -auto-approve "${TF_VARS[@]}" -var="deploy_services=true"
-
 if [[ "${SKIP_MIGRATE}" != "true" ]]; then
-  MIGRATE_AUTH_JOB="$(terraform -chdir="${TF_DIR}" output -raw migrate_auth_job_name)"
-  MIGRATE_API_JOB="$(terraform -chdir="${TF_DIR}" output -raw migrate_api_job_name)"
+  echo "==> [6/8] Updating and executing database migration jobs before rolling out services"
+  terraform -chdir="${TF_DIR}" apply -input=false -auto-approve "${TF_VARS[@]}" -var="deploy_services=true" \
+    -target='google_cloud_run_v2_job.migrate_auth[0]' \
+    -target='google_cloud_run_v2_job.migrate_api[0]'
 
-  echo "==> [7/8] Running database migrations (Better Auth first, then Alembic)"
+  MIGRATE_AUTH_JOB="${NAME_PREFIX}-${ENVIRONMENT}-migrate-auth"
+  MIGRATE_API_JOB="${NAME_PREFIX}-${ENVIRONMENT}-migrate-api"
+
   gcloud run jobs execute "${MIGRATE_AUTH_JOB}" --project="${PROJECT_ID}" --region="${REGION}" --wait
   gcloud run jobs execute "${MIGRATE_API_JOB}" --project="${PROJECT_ID}" --region="${REGION}" --wait
 else
-  echo "==> [7/8] Skipping database migrations (SKIP_MIGRATE=true)"
+  echo "==> [6/8] Skipping database migrations (SKIP_MIGRATE=true)"
 fi
+
+echo "==> [7/8] Deploying Cloud Run services, Load Balancer, worker pool, and LiveKit agent VM"
+terraform -chdir="${TF_DIR}" apply -input=false -auto-approve "${TF_VARS[@]}" -var="deploy_services=true"
 
 WEB_URL="$(terraform -chdir="${TF_DIR}" output -raw web_url)"
 API_URL="$(terraform -chdir="${TF_DIR}" output -raw api_url)"

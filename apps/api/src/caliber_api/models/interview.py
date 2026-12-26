@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, desc
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -24,6 +24,7 @@ class Interview(Base):
         Index("ix_interviews_user_id_created_at_desc", "user_id", desc("created_at")),
         Index("ix_interviews_resume_id", "resume_id"),
         Index("ix_interviews_job_description_id", "job_description_id"),
+        UniqueConstraint("livekit_room_name", name="uq_interviews_livekit_room_name"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -52,6 +53,15 @@ class Interview(Base):
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     interview_plan_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    livekit_room_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    agent_job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recording_consent_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    recording_consent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

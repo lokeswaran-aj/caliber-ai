@@ -51,6 +51,40 @@ def test_api_settings_module3_defaults_and_emulator_slash_stripping(
     assert blank_settings.storage_emulator_host is None
 
 
+def test_api_settings_module4_livekit_and_internal_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for env_key in (
+        "LIVEKIT_URL",
+        "LIVEKIT_API_KEY",
+        "LIVEKIT_API_SECRET",
+        "LIVEKIT_AGENT_NAME",
+        "LIVEKIT_AGENT_DEPLOYMENT",
+        "INTERNAL_API_SECRET",
+        "RECONNECT_GRACE_SECONDS",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+
+    settings = ApiSettings(_env_file=None)
+    assert settings.livekit_url is None
+    assert settings.livekit_api_key is None
+    assert settings.livekit_api_secret is None
+    assert settings.livekit_agent_name == "caliber-interviewer"
+    assert settings.livekit_agent_deployment == ""
+    assert settings.internal_api_secret is None
+    assert settings.reconnect_grace_seconds == 60
+
+    configured = ApiSettings(
+        _env_file=None,
+        livekit_url="wss://demo.livekit.cloud/",
+        livekit_agent_deployment="local",
+        reconnect_grace_seconds=45,
+    )
+    assert configured.livekit_url == "wss://demo.livekit.cloud"
+    assert configured.livekit_agent_deployment == "local"
+    assert configured.reconnect_grace_seconds == 45
+
+
 async def test_models_jsonb_roundtrip_and_updated_at_advances(
     pg_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -235,3 +269,65 @@ async def test_fk_rejects_unknown_user_id(pg_session: AsyncSession) -> None:
     with pytest.raises(IntegrityError):
         await pg_session.commit()
     await pg_session.rollback()
+
+
+async def test_interview_room_fields_persistence_and_room_name_uniqueness(
+    pg_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    from datetime import UTC, datetime
+
+    assert InterviewStatus.IN_PROGRESS.value == "in_progress"
+    assert InterviewStatus.COMPLETED.value == "completed"
+
+    consent_at = datetime(2026, 12, 26, 5, 0, tzinfo=UTC)
+    started_at = datetime(2026, 12, 26, 5, 1, tzinfo=UTC)
+    ended_at = datetime(2026, 12, 26, 5, 16, tzinfo=UTC)
+
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "user-room-fields")
+        iv_null_a = Interview(
+            user_id=user_id,
+            role_title="Backend Engineer",
+            status=InterviewStatus.READY.value,
+        )
+        iv_null_b = Interview(
+            user_id=user_id,
+            role_title="Frontend Engineer",
+            status=InterviewStatus.READY.value,
+        )
+        iv_active = Interview(
+            user_id=user_id,
+            role_title="Full-Stack Engineer",
+            status=InterviewStatus.COMPLETED.value,
+            livekit_room_name="interview-unique-room-1",
+            agent_job_id="AJ_123:nonce-abc",
+            started_at=started_at,
+            ended_at=ended_at,
+            recording_consent_accepted_at=consent_at,
+            recording_consent_version="v1",
+        )
+        session.add_all([iv_null_a, iv_null_b, iv_active])
+        await session.commit()
+        active_id = iv_active.id
+
+    async with pg_session_factory() as session:
+        loaded = await session.get(Interview, active_id)
+        assert loaded is not None
+        assert loaded.livekit_room_name == "interview-unique-room-1"
+        assert loaded.agent_job_id == "AJ_123:nonce-abc"
+        assert loaded.started_at == started_at
+        assert loaded.ended_at == ended_at
+        assert loaded.recording_consent_accepted_at == consent_at
+        assert loaded.recording_consent_version == "v1"
+
+        # Duplicate non-null livekit_room_name must be rejected by Postgres UNIQUE constraint.
+        dup = Interview(
+            user_id="user-room-fields",
+            role_title="Duplicate Room",
+            status=InterviewStatus.IN_PROGRESS.value,
+            livekit_room_name="interview-unique-room-1",
+        )
+        session.add(dup)
+        with pytest.raises(IntegrityError):
+            await session.commit()
+        await session.rollback()

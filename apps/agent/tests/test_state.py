@@ -293,3 +293,39 @@ async def test_build_voice_session_wires_verified_sarvam_and_livekit_models(
         assert session.options.interruption["resume_false_interruption"] is True
     finally:
         await session.aclose()
+
+
+async def test_build_voice_session_sanitizes_comma_and_semicolon_keyterms_for_sarvam_stt(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
+) -> None:
+    """Regression: already-saved briefs with commas/semicolons must not crash Sarvam STT."""
+    monkeypatch.delenv("SARVAM_TTS_SPEAKER", raising=False)
+    from caliber_agent.server import build_voice_session
+
+    dirty_brief = sample_brief.model_copy(
+        update={
+            "keyterms": [
+                "PostgreSQL & Redis (schema design, query performance)",
+                "vLLM; TGI; Triton",
+                "FastAPI",
+            ]
+        }
+    )
+    state = InterviewState(brief=dirty_brief)
+    settings = AgentSettings(_env_file=None, sarvam_api_key="test-key")
+
+    session, _tts = build_voice_session(settings, state)
+    try:
+        stt = session.stt
+        assert stt is not None
+        configured_keyterms = stt._opts.keyterms
+        assert configured_keyterms is not None
+        assert all("," not in k and ";" not in k for k in configured_keyterms)
+        assert "PostgreSQL & Redis" in configured_keyterms
+        assert "schema design" in configured_keyterms
+        assert "vLLM" in configured_keyterms
+        assert "Triton" in configured_keyterms
+        assert "FastAPI" in configured_keyterms
+    finally:
+        await session.aclose()

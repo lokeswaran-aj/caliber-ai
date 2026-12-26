@@ -21,6 +21,7 @@ from caliber_shared.schemas import (
     ResumeExperience,
     ResumeSkillGroup,
     pydantic_to_doc_ai_schema,
+    sanitize_stt_keyterms,
     strip_unsafe_text,
 )
 
@@ -312,6 +313,42 @@ def test_pydantic_to_doc_ai_schema_rejects_excessive_depth_and_cycles() -> None:
 
     with pytest.raises(ValueError, match="nesting depth"):
         pydantic_to_doc_ai_schema(ExtractedResume, max_depth=2)
+
+
+def test_sanitize_stt_keyterms_splits_commas_semicolons_and_enforces_sarvam_limits() -> None:
+    cleaned = sanitize_stt_keyterms(
+        [
+            "PostgreSQL & Redis (schema design, query performance, caching strategy)",
+            "vLLM; TGI; Triton Inference Server",
+            "  fastapi  ",
+            "FastAPI",
+            "x" * 65,
+            "GGUF, AWQ, GPTQ",
+            "",
+        ]
+    )
+    assert all("," not in term and ";" not in term for term in cleaned)
+    assert all(1 <= len(term) <= 64 for term in cleaned)
+    assert cleaned == [
+        "PostgreSQL & Redis",
+        "schema design",
+        "query performance",
+        "caching strategy",
+        "vLLM",
+        "TGI",
+        "Triton Inference Server",
+        "fastapi",
+        "GGUF",
+        "AWQ",
+        "GPTQ",
+    ]
+
+    # Enforces URL-encoded byte limit (Sarvam rejects WebSocket handshake over ~8 KB).
+    bounded = sanitize_stt_keyterms(
+        [f"term-{i:02d}-" + ("a" * 30) for i in range(60)],
+        max_encoded_bytes=200,
+    )
+    assert 0 < len(bounded) < 10
 
 
 def test_resume_experience_and_draft_exports_smoke() -> None:

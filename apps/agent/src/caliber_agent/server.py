@@ -34,6 +34,7 @@ from caliber_agent.fixtures import load_interview_brief
 from caliber_agent.reconnect import ReconnectGraceController
 from caliber_agent.recording import export_session_recording
 from caliber_agent.state import InterviewState
+from caliber_shared.schemas.brief import sanitize_stt_keyterms
 
 logger = logging.getLogger("caliber_agent")
 
@@ -199,6 +200,7 @@ def build_voice_session(
             "SARVAM_API_KEY is missing. Set it in the repo-root .env file before running."
         )
 
+    stt_keyterms = sanitize_stt_keyterms(state.brief.keyterms) or None
     stt = sarvam.STTRealtime(
         model="saaras:v4",
         language="en-IN",
@@ -208,7 +210,7 @@ def build_voice_session(
         vad_min_silence_ms=250,
         vad_min_speech_ms=250,
         vad_sot_threshold=0.7,
-        keyterms=state.brief.keyterms or None,
+        keyterms=stt_keyterms,
         api_key=settings.sarvam_api_key,
     )
     llm = sarvam.LLM(

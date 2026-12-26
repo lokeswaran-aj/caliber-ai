@@ -8,6 +8,7 @@ from caliber_shared.schemas.brief import (
     Keyterm,
     MemoryProbe,
     TopicCategory,
+    sanitize_stt_keyterms,
 )
 from caliber_shared.schemas.common import (
     CleanStringList,
@@ -51,5 +52,6 @@ __all__ = [
     "none_to_empty_dict",
     "none_to_empty_list",
     "pydantic_to_doc_ai_schema",
+    "sanitize_stt_keyterms",
     "strip_unsafe_text",
 ]

@@ -890,4 +890,31 @@ def test_demo_presets_are_valid_and_usable() -> None:
         assert preset.resume.has_usable_content() is True
         assert preset.job_description.has_usable_content() is True
         assert get_demo_preset(preset.preset_id) is preset
+
+        # Regression: Sarvam STT rejects commas/semicolons inside any keyterm item.
+        brief = normalize_plan_draft_to_brief(
+            InterviewPlanDraft(
+                keyterms=["Sarvam AI, LiveKit; PyAV", "vLLM, Triton"],
+                topics=[
+                    InterviewTopicDraft(
+                        id="core-architecture",
+                        category="jd_technical",
+                        title="Core System Architecture",
+                        opening_question="Walk me through your production architecture.",
+                        key_concepts_to_probe=["latency", "reliability"],
+                        nudge_hints=["What breaks first under load?"],
+                        target_minutes=15,
+                    )
+                ],
+            ),
+            interview_id=uuid4(),
+            resume=preset.resume,
+            job_description=preset.job_description,
+            target_duration_min=15,
+        )
+        assert brief.keyterms
+        assert all("," not in k and ";" not in k for k in brief.keyterms)
+        assert "Sarvam AI" in brief.keyterms
+        assert "LiveKit" in brief.keyterms
+        assert "PyAV" in brief.keyterms
     assert get_demo_preset("does-not-exist") is None

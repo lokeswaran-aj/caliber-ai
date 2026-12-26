@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Iterable
 from typing import Annotated, Literal
+from urllib.parse import urlencode
 
 from pydantic import BeforeValidator, Field, StringConstraints, model_validator
 
@@ -11,10 +15,56 @@ from caliber_shared.schemas.common import (
     OptionalText,
     SanitizedModel,
     none_to_empty_list,
+    strip_unsafe_text,
 )
 
 TopicCategory = Literal["resume_deep_dive", "jd_technical", "memory_probe"]
 Keyterm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+MAX_STT_KEYTERMS = 50
+MAX_STT_KEYTERM_CHARS = 64
+MAX_STT_KEYTERMS_ENCODED_BYTES = 7800
+
+_KEYTERM_SPLIT_RE = re.compile(r"[,;\r\n\t()]+")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+def sanitize_stt_keyterms(
+    raw_terms: Iterable[str],
+    *,
+    max_terms: int = MAX_STT_KEYTERMS,
+    max_chars: int = MAX_STT_KEYTERM_CHARS,
+    max_encoded_bytes: int = MAX_STT_KEYTERMS_ENCODED_BYTES,
+) -> list[str]:
+    """Normalize keyterms to Sarvam ``saaras:v4`` STT realtime limits.
+
+    Sarvam rejects any keyterm containing commas or semicolons as a fatal HTTP 400 error,
+    caps lists at 50 distinct items of <=64 chars, and rejects WebSocket handshakes when
+    the URL-encoded ``keyterms`` query parameter exceeds ~8 KB.
+    """
+    result: list[str] = []
+    seen_lower: set[str] = set()
+
+    for raw in raw_terms:
+        if not isinstance(raw, str):
+            continue
+        cleaned = strip_unsafe_text(raw)
+        for chunk in _KEYTERM_SPLIT_RE.split(cleaned):
+            term = _WHITESPACE_RE.sub(" ", chunk).strip(" \t\r\n•")
+            if not term or len(term) > max_chars:
+                continue
+            lowered = term.lower()
+            if lowered in seen_lower:
+                continue
+            candidate_list = [*result, term]
+            if len(urlencode({"keyterms": json.dumps(candidate_list)})) > max_encoded_bytes:
+                continue
+            seen_lower.add(lowered)
+            result.append(term)
+            if len(result) >= max_terms:
+                return result
+
+    return result
 
 
 class InterviewTopic(SanitizedModel):
@@ -133,8 +183,9 @@ class InterviewPlanDraft(SanitizedModel):
     keyterms: CleanStringList = Field(
         default_factory=list,
         description=(
-            "Technical terms, frameworks, libraries, and acronyms likely to be spoken "
-            "during the interview (used to prime speech recognition)."
+            "Individual technical terms, frameworks, libraries, and acronyms likely to be "
+            "spoken during the interview (used to prime speech recognition; one term per "
+            "array item with no commas or semicolons)."
         ),
     )
     topics: Annotated[list[InterviewTopicDraft], BeforeValidator(none_to_empty_list)] = Field(

@@ -15,8 +15,11 @@ from caliber_shared.schemas import (
     InterviewPlanDraft,
     InterviewTopic,
 )
-from caliber_shared.schemas.brief import InterviewTopicDraft, TopicCategory
-from caliber_shared.schemas.common import strip_unsafe_text
+from caliber_shared.schemas.brief import (
+    InterviewTopicDraft,
+    TopicCategory,
+    sanitize_stt_keyterms,
+)
 
 MAX_KEYTERMS = 50
 MAX_KEYTERM_LEN = 64
@@ -29,6 +32,8 @@ PLANNER_SYSTEM_PROMPT = (
     "Create focused, realistic technical topics grounded in concrete projects/experience from "
     "the resume ('resume_deep_dive') and core engineering skills from the job description "
     "('jd_technical'). Do NOT create 'memory_probe' topics. "
+    "For 'keyterms', output individual technical terms or short phrases as separate array items "
+    "without commas or semicolons. "
     "Each opening_question must sound natural when spoken aloud in a live voice interview, "
     "with 2-4 concrete key_concepts_to_probe and 2-3 helpful nudge_hints."
 )
@@ -88,27 +93,18 @@ def _sanitize_keyterms(
     job_description: ExtractedJobDescription,
     resume: ExtractedResume,
 ) -> list[str]:
-    """Strip, filter to 1..64 chars, deduplicate case-insensitively, and cap at 50."""
+    """Split comma/semicolon lists, enforce Sarvam STT limits, dedupe, and cap at 50."""
     candidates: list[str] = list(draft_keyterms)
     candidates.extend(job_description.tech_stack)
-    candidates.extend(job_description.required_skills)
     for skill_group in resume.skills:
         candidates.extend(skill_group.items)
+    candidates.extend(job_description.required_skills)
 
-    result: list[str] = []
-    seen_lower: set[str] = set()
-    for raw in candidates:
-        term = strip_unsafe_text(raw).strip()
-        if not term or len(term) > MAX_KEYTERM_LEN:
-            continue
-        lowered = term.lower()
-        if lowered in seen_lower:
-            continue
-        seen_lower.add(lowered)
-        result.append(term)
-        if len(result) >= MAX_KEYTERMS:
-            break
-    return result
+    return sanitize_stt_keyterms(
+        candidates,
+        max_terms=MAX_KEYTERMS,
+        max_chars=MAX_KEYTERM_LEN,
+    )
 
 
 def _fit_topic_minutes(raw_minutes: list[int], target_duration_min: int) -> list[int]:

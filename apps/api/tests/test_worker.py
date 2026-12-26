@@ -487,7 +487,12 @@ async def test_reap_stale_jobs_fails_only_old_in_progress_rows(
         ids = (stale_resume.id, fresh_resume.id, ready_resume.id, stale_jd.id, stale_iv.id)
 
     counts = await reap_stale_jobs({"session_factory": pg_session_factory})
-    assert counts == {"resumes": 1, "job_descriptions": 1, "interviews": 1}
+    assert counts == {
+        "resumes": 1,
+        "job_descriptions": 1,
+        "interviews": 1,
+        "in_progress_interviews": 0,
+    }
 
     async with pg_session_factory() as session:
         got_stale_r = await session.get(Resume, ids[0])
@@ -502,6 +507,87 @@ async def test_reap_stale_jobs_fails_only_old_in_progress_rows(
         assert got_ready_r is not None and got_ready_r.status == DocumentStatus.READY.value
         assert got_stale_jd is not None and got_stale_jd.status == DocumentStatus.FAILED.value
         assert got_stale_iv is not None and got_stale_iv.status == InterviewStatus.FAILED.value
+
+
+async def test_reap_stale_jobs_completes_only_old_in_progress_interviews(
+    pg_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    now = utcnow()
+    stale_started = now - timedelta(hours=2, minutes=15)
+    fresh_started = now - timedelta(minutes=30)
+    prior_ended = now - timedelta(hours=3)
+
+    async with pg_session_factory() as session:
+        user_id = await seed_test_user(session, "worker-reaper-live")
+        stale_live = Interview(
+            user_id=user_id,
+            role_title="Stale Live",
+            status=InterviewStatus.IN_PROGRESS.value,
+            livekit_room_name="interview-stale-live",
+            started_at=stale_started,
+            created_at=stale_started,
+            updated_at=stale_started,
+        )
+        fresh_live = Interview(
+            user_id=user_id,
+            role_title="Fresh Live",
+            status=InterviewStatus.IN_PROGRESS.value,
+            livekit_room_name="interview-fresh-live",
+            started_at=fresh_started,
+            created_at=fresh_started,
+            updated_at=fresh_started,
+        )
+        old_ready = Interview(
+            user_id=user_id,
+            role_title="Old Ready",
+            status=InterviewStatus.READY.value,
+            created_at=stale_started,
+            updated_at=stale_started,
+        )
+        old_completed = Interview(
+            user_id=user_id,
+            role_title="Old Completed",
+            status=InterviewStatus.COMPLETED.value,
+            started_at=stale_started,
+            ended_at=prior_ended,
+            created_at=stale_started,
+            updated_at=stale_started,
+        )
+        session.add_all([stale_live, fresh_live, old_ready, old_completed])
+        await session.commit()
+        ids = (stale_live.id, fresh_live.id, old_ready.id, old_completed.id)
+
+    counts = await reap_stale_jobs({"session_factory": pg_session_factory})
+    assert counts == {
+        "resumes": 0,
+        "job_descriptions": 0,
+        "interviews": 0,
+        "in_progress_interviews": 1,
+    }
+
+    async with pg_session_factory() as session:
+        got_stale = await session.get(Interview, ids[0])
+        got_fresh = await session.get(Interview, ids[1])
+        got_ready = await session.get(Interview, ids[2])
+        got_completed = await session.get(Interview, ids[3])
+
+        assert got_stale is not None
+        assert got_stale.status == InterviewStatus.COMPLETED.value
+        assert got_stale.ended_at is not None
+        assert got_stale.ended_at >= now
+        assert got_stale.error_message is None
+
+        assert got_fresh is not None
+        assert got_fresh.status == InterviewStatus.IN_PROGRESS.value
+        assert got_fresh.ended_at is None
+
+        assert got_ready is not None
+        assert got_ready.status == InterviewStatus.READY.value
+        assert got_ready.ended_at is None
+
+        assert got_completed is not None
+        assert got_completed.status == InterviewStatus.COMPLETED.value
+        assert got_completed.ended_at == prior_ended
 
 
 async def test_doc_ai_idempotency_key_bumps_only_after_failed_doc_ai_job(

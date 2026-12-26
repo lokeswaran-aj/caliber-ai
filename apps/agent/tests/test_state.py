@@ -203,8 +203,15 @@ def test_settings_defaults_cover_paths_and_blank_credentials(
         "SARVAM_TTS_SPEAKER",
         "INTERVIEW_FIXTURE_PATH",
         "RUNS_DIR",
+        "API_BASE_URL",
+        "INTERNAL_API_SECRET",
+        "LIVEKIT_AGENT_NAME",
+        "RECONNECT_GRACE_SECONDS",
     ):
         monkeypatch.delenv(var, raising=False)
+
+    # Empty string in env must fall back to default 60 via env_ignore_empty=True.
+    monkeypatch.setenv("RECONNECT_GRACE_SECONDS", "")
 
     settings = AgentSettings(_env_file=None)
 
@@ -212,6 +219,50 @@ def test_settings_defaults_cover_paths_and_blank_credentials(
     assert settings.sarvam_tts_speaker == ""
     assert settings.interview_fixture_path == ".local_fixtures/brief.json"
     assert settings.runs_dir == ".local_runs"
+    assert settings.api_base_url == ""
+    assert settings.internal_api_secret == ""
+    assert settings.livekit_agent_name == "caliber-interviewer"
+    assert settings.reconnect_grace_seconds == 60
+
+
+def test_state_pause_and_resume_excludes_disconnect_time_from_topic_budget(
+    make_clock: Callable[[float], Any],
+    sample_brief: InterviewBrief,
+) -> None:
+    clock = make_clock(2_000.0)
+    state = InterviewState(brief=sample_brief, interview_id="iv-123", clock=clock)
+    assert state.interview_id == "iv-123"
+
+    # Pausing outside technical phase is a safe no-op.
+    state.pause_topic_timer()
+    state.resume_topic_timer()
+
+    state.start_technical()
+    clock.advance(100.0)
+    assert state.topic_elapsed_seconds == 100.0
+
+    # Candidate disconnects for 180 seconds; topic timer stays frozen at 100s.
+    state.pause_topic_timer()
+    clock.advance(180.0)
+    assert state.topic_elapsed_seconds == 100.0
+    assert state.is_over_topic_budget is False
+
+    # Double pause is idempotent.
+    state.pause_topic_timer()
+    clock.advance(20.0)
+    assert state.topic_elapsed_seconds == 100.0
+
+    # Resume and advance 140s -> total active time = 240s (hits 4-min topic budget).
+    state.resume_topic_timer()
+    clock.advance(140.0)
+    assert state.topic_elapsed_seconds == 240.0
+    assert state.is_over_topic_budget is True
+
+    # Advancing to topic 2 resets pause accounting cleanly.
+    state.advance_topic("Covered topic 1.")
+    assert state.topic_elapsed_seconds == 0.0
+    clock.advance(30.0)
+    assert state.topic_elapsed_seconds == 30.0
 
 
 async def test_build_voice_session_wires_verified_sarvam_and_livekit_models(

@@ -39,6 +39,7 @@ class AgentSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_DEFAULT_ENV_FILE,
         env_file_encoding="utf-8",
+        env_ignore_empty=True,
         extra="ignore",
     )
 
@@ -47,6 +48,12 @@ class AgentSettings(BaseSettings):
 
     # Optional voice override (defaults to "sanchita_en_social" in server.py)
     sarvam_tts_speaker: str = ""
+
+    # Internal FastAPI integration & LiveKit dispatch/reconnect settings
+    api_base_url: str = ""
+    internal_api_secret: str = ""
+    livekit_agent_name: str = "caliber-interviewer"
+    reconnect_grace_seconds: int = 60
 
     # Local fixture and recording output paths
     interview_fixture_path: str = ".local_fixtures/brief.json"

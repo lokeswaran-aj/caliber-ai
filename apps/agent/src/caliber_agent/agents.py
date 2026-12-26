@@ -38,8 +38,9 @@ class IntroAgent(Agent):
             await self._on_ready()
         await self.session.generate_reply(
             instructions=(
-                "Greet the candidate warmly in two or three short spoken sentences, mention "
-                "the role and interview format briefly, and ask if they are ready to start."
+                "Greet the candidate warmly in two or three short spoken sentences, briefly "
+                "introduce yourself as Caliber AI's AI technical interviewer for this role, "
+                "mention the interview format, and ask if they are ready to start."
             )
         )
 
@@ -160,9 +161,9 @@ class WrapUpAgent(Agent):
     async def on_enter(self) -> None:
         await self.session.generate_reply(
             instructions=(
-                "Thank the candidate warmly in two or three short spoken sentences, note that "
-                "the interview is complete and their detailed feedback report will be ready "
-                "shortly, and ask if they have any quick closing question."
+                "Thank the candidate warmly in two or three short spoken sentences, confirm that "
+                "their interview is complete, and ask if they have any quick closing question "
+                "before wrapping up."
             )
         )
 

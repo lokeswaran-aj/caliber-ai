@@ -115,6 +115,24 @@ variable "api_max_instances" {
   default     = 2
 }
 
+variable "worker_instances" {
+  description = "Manual instance count for the Cloud Run ARQ background worker pool."
+  type        = number
+  default     = 1
+}
+
+variable "redis_tier" {
+  description = "Cloud Memorystore for Redis tier (BASIC for hackathon, STANDARD_HA for production)."
+  type        = string
+  default     = "BASIC"
+}
+
+variable "redis_memory_size_gb" {
+  description = "Cloud Memorystore for Redis memory size in GiB."
+  type        = number
+  default     = 1
+}
+
 variable "agent_machine_type" {
   description = "Compute Engine machine type for apps/agent (non-burstable CPU recommended for Silero VAD + v1-mini)."
   type        = string

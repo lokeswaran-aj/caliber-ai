@@ -55,10 +55,11 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         api_endpoint=settings.storage_emulator_host,
         timeout_sec=10.0,
     )
-    try:
-        await storage.ensure_bucket()
-    except StorageError:
-        logger.warning("Worker could not reach object storage on startup; will retry per job.")
+    if settings.storage_emulator_host:
+        try:
+            await storage.ensure_bucket()
+        except StorageError:
+            logger.warning("Worker could not reach object storage on startup; will retry per job.")
 
     sarvam_client = AsyncSarvamAI(api_subscription_key=settings.sarvam_api_key or "")
     firecrawl_client = AsyncFirecrawl(api_key=settings.firecrawl_api_key or "")

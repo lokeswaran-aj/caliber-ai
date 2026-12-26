@@ -14,6 +14,13 @@ resource "google_service_account" "api" {
   depends_on   = [google_project_service.required]
 }
 
+resource "google_service_account" "worker" {
+  project      = var.project_id
+  account_id   = "${local.prefix}-worker"
+  display_name = "Caliber AI Background Worker (${var.environment})"
+  depends_on   = [google_project_service.required]
+}
+
 resource "google_service_account" "agent" {
   project      = var.project_id
   account_id   = "${local.prefix}-agent"
@@ -21,7 +28,7 @@ resource "google_service_account" "agent" {
   depends_on   = [google_project_service.required]
 }
 
-# --- Cloud SQL Client permissions (web + api only; agent never touches Postgres) ---
+# --- Cloud SQL Client permissions (web + api + worker; agent never touches Postgres) ---
 
 resource "google_project_iam_member" "web_cloudsql" {
   project = var.project_id
@@ -33,6 +40,26 @@ resource "google_project_iam_member" "api_cloudsql" {
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_project_iam_member" "worker_cloudsql" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.worker.email}"
+}
+
+# --- GCS Uploads Bucket permissions (api + worker only) ---
+
+resource "google_storage_bucket_iam_member" "api_uploads" {
+  bucket = google_storage_bucket.uploads.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_storage_bucket_iam_member" "worker_uploads" {
+  bucket = google_storage_bucket.uploads.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.worker.email}"
 }
 
 # --- Agent VM permissions (Artifact Registry pull + Cloud Logging & Monitoring) ---
@@ -78,6 +105,41 @@ resource "google_secret_manager_secret_iam_member" "api_database_url" {
   secret_id = google_secret_manager_secret.database_url.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "api_redis_url" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.redis_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "worker_database_url" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.database_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.worker.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "worker_redis_url" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.redis_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.worker.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "worker_sarvam_api_key" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.sarvam_api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.worker.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "worker_firecrawl_api_key" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.firecrawl_api_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.worker.email}"
 }
 
 resource "google_secret_manager_secret_iam_member" "agent_sarvam_api_key" {

@@ -100,22 +100,31 @@ if grep -Eq '^(google_cloud_run_v2_service\.|google_compute_instance\.|google_co
 fi
 
 FOUNDATION_READY=true
+MISSING_SECRET_SHELLS=()
 for res in \
   google_artifact_registry_repository.repo \
   google_secret_manager_secret.sarvam_api_key \
+  google_secret_manager_secret.firecrawl_api_key \
   google_secret_manager_secret.livekit_url \
   google_secret_manager_secret.livekit_api_key \
   google_secret_manager_secret.livekit_api_secret; do
   if ! grep -Fxq "${res}" <<< "${STATE_LIST}"; then
     FOUNDATION_READY=false
-    break
+    if [[ "${res}" == google_secret_manager_secret.* ]]; then
+      MISSING_SECRET_SHELLS+=(-target="${res}")
+    fi
   fi
 done
 
 if [[ "${HAS_LIVE_SERVICES}" == "true" ]]; then
-  echo "==> [3/8] Live services detected in state (zero-downtime update path)"
+  if (( ${#MISSING_SECRET_SHELLS[@]} > 0 )); then
+    echo "==> [3/8] Live services detected; creating missing external secret shell(s) without touching running services"
+    terraform -chdir="${TF_DIR}" apply -input=false -auto-approve "${TF_VARS[@]}" "${MISSING_SECRET_SHELLS[@]}"
+  else
+    echo "==> [3/8] Live services detected in state (zero-downtime update path)"
+  fi
 elif [[ "${FOUNDATION_READY}" == "false" ]]; then
-  echo "==> [3/8] Bootstrapping foundation resources (APIs, Artifact Registry, Cloud SQL, Secret Manager, IAM)"
+  echo "==> [3/8] Bootstrapping foundation resources (APIs, Artifact Registry, Cloud SQL, Redis, GCS, Secret Manager, IAM)"
   terraform -chdir="${TF_DIR}" apply -input=false -auto-approve "${TF_VARS[@]}" -var="deploy_services=false"
 else
   echo "==> [3/8] Foundation resources already bootstrapped"
@@ -140,7 +149,7 @@ fi
 
 echo "==> [4/8] Checking external provider secrets in Secret Manager"
 MISSING_SECRETS=()
-for key in sarvam-api-key livekit-url livekit-api-key livekit-api-secret; do
+for key in sarvam-api-key firecrawl-api-key livekit-url livekit-api-key livekit-api-secret; do
   secret_id="${NAME_PREFIX}-${ENVIRONMENT}-${key}"
   enabled_version="$(gcloud secrets versions list "${secret_id}" \
     --project="${PROJECT_ID}" \
@@ -160,6 +169,7 @@ if (( ${#MISSING_SECRETS[@]} > 0 )); then
   echo "" >&2
   echo "Populate them with:" >&2
   echo "  printf '%s' \"\$SARVAM_API_KEY\"     | gcloud secrets versions add ${NAME_PREFIX}-${ENVIRONMENT}-sarvam-api-key     --project=${PROJECT_ID} --data-file=-" >&2
+  echo "  printf '%s' \"\$FIRECRAWL_API_KEY\"  | gcloud secrets versions add ${NAME_PREFIX}-${ENVIRONMENT}-firecrawl-api-key  --project=${PROJECT_ID} --data-file=-" >&2
   echo "  printf '%s' \"\$LIVEKIT_URL\"        | gcloud secrets versions add ${NAME_PREFIX}-${ENVIRONMENT}-livekit-url        --project=${PROJECT_ID} --data-file=-" >&2
   echo "  printf '%s' \"\$LIVEKIT_API_KEY\"    | gcloud secrets versions add ${NAME_PREFIX}-${ENVIRONMENT}-livekit-api-key    --project=${PROJECT_ID} --data-file=-" >&2
   echo "  printf '%s' \"\$LIVEKIT_API_SECRET\" | gcloud secrets versions add ${NAME_PREFIX}-${ENVIRONMENT}-livekit-api-secret --project=${PROJECT_ID} --data-file=-" >&2
@@ -234,5 +244,8 @@ echo "  Health Check: ${API_URL}/health"
 if [[ -n "${LB_IP}" && "${LB_IP}" != "null" ]]; then
   echo "  LB Static IP: ${LB_IP} (point custom domain A records here)"
 fi
+echo "  Worker Pool:  $(terraform -chdir="${TF_DIR}" output -raw worker_pool_name) (${REGION})"
+echo "  Uploads GCS:  gs://$(terraform -chdir="${TF_DIR}" output -raw uploads_bucket_name)"
+echo "  Redis Queue:  $(terraform -chdir="${TF_DIR}" output -raw redis_instance_name) (${REGION})"
 echo "  Agent VM:     $(terraform -chdir="${TF_DIR}" output -raw agent_vm_name) (${ZONE})"
 echo "  TF State:     gs://${TF_STATE_BUCKET}/${TF_STATE_PREFIX}/default.tfstate"

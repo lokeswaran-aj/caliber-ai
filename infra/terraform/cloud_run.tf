@@ -141,6 +141,16 @@ resource "google_cloud_run_v2_service" "api" {
       max_instance_count = var.api_max_instances
     }
 
+    # Direct VPC egress routes RFC 1918 traffic (Memorystore Redis) over default VPC
+    # while keeping public internet egress (JWKS, GCS) direct without Cloud NAT.
+    vpc_access {
+      network_interfaces {
+        network    = "default"
+        subnetwork = "default"
+      }
+      egress = "PRIVATE_RANGES_ONLY"
+    }
+
     volumes {
       name = "cloudsql"
       cloud_sql_instance {
@@ -158,7 +168,7 @@ resource "google_cloud_run_v2_service" "api" {
       resources {
         limits = {
           cpu    = "1"
-          memory = "512Mi"
+          memory = "1Gi"
         }
         cpu_idle          = true
         startup_cpu_boost = true
@@ -182,10 +192,25 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
+        name  = "GCS_BUCKET_NAME"
+        value = google_storage_bucket.uploads.name
+      }
+
+      env {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.database_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "REDIS_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.redis_url.secret_id
             version = "latest"
           }
         }
@@ -227,8 +252,11 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_project_service.required,
     google_project_iam_member.api_cloudsql,
+    google_storage_bucket_iam_member.api_uploads,
     google_secret_manager_secret_iam_member.api_database_url,
+    google_secret_manager_secret_iam_member.api_redis_url,
     google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.redis_url,
     google_sql_database.app,
     google_sql_user.app,
   ]
@@ -242,6 +270,121 @@ resource "google_cloud_run_v2_service_iam_member" "api_public" {
   name     = google_cloud_run_v2_service.api[0].name
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+# --- ARQ Background Worker Pool (Cloud Run v2 Worker Pool) ---
+
+resource "google_cloud_run_v2_worker_pool" "worker" {
+  count = var.deploy_services ? 1 : 0
+
+  project             = var.project_id
+  name                = local.worker_pool_name
+  location            = var.region
+  deletion_protection = false
+  labels              = local.labels
+
+  scaling {
+    scaling_mode          = "MANUAL"
+    manual_instance_count = var.worker_instances
+  }
+
+  template {
+    service_account = google_service_account.worker.email
+
+    # Direct VPC egress reaches Memorystore Redis over default VPC while Sarvam,
+    # Firecrawl, and GCS stay on direct public internet egress (no Cloud NAT needed).
+    vpc_access {
+      network_interfaces {
+        network    = "default"
+        subnetwork = "default"
+      }
+      egress = "PRIVATE_RANGES_ONLY"
+    }
+
+    volumes {
+      name = "cloudsql"
+      cloud_sql_instance {
+        instances = [google_sql_database_instance.postgres.connection_name]
+      }
+    }
+
+    containers {
+      image   = local.api_image
+      command = ["arq"]
+      args    = ["caliber_api.worker.WorkerSettings"]
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "1Gi"
+        }
+      }
+
+      env {
+        name  = "GCS_BUCKET_NAME"
+        value = google_storage_bucket.uploads.name
+      }
+
+      env {
+        name = "DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.database_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "REDIS_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.redis_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "SARVAM_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.sarvam_api_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "FIRECRAWL_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.firecrawl_api_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      volume_mounts {
+        name       = "cloudsql"
+        mount_path = "/cloudsql"
+      }
+    }
+  }
+
+  depends_on = [
+    google_project_service.required,
+    google_project_iam_member.worker_cloudsql,
+    google_storage_bucket_iam_member.worker_uploads,
+    google_secret_manager_secret_iam_member.worker_database_url,
+    google_secret_manager_secret_iam_member.worker_redis_url,
+    google_secret_manager_secret_iam_member.worker_sarvam_api_key,
+    google_secret_manager_secret_iam_member.worker_firecrawl_api_key,
+    google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.redis_url,
+    google_sql_database.app,
+    google_sql_user.app,
+  ]
 }
 
 # --- Database Migration Cloud Run Jobs (run Better Auth first, then Alembic) ---

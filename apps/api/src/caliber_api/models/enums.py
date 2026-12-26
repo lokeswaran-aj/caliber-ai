@@ -20,6 +20,8 @@ class InterviewStatus(StrEnum):
     QUEUED = "queued"
     GENERATING_PLAN = "generating_plan"
     READY = "ready"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
     FAILED = "failed"
 
 

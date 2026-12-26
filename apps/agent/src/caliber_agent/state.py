@@ -31,11 +31,14 @@ class InterviewState:
 
     brief: InterviewBrief
     session_id: str = field(default_factory=lambda: uuid4().hex[:12])
+    interview_id: str | None = None
     clock: Callable[[], float] = field(default=time.time, repr=False)
     phase: InterviewPhase = "intro"
     current_topic_index: int = 0
     started_at: float = field(init=False)
     current_topic_started_at: float | None = None
+    _topic_paused_at: float | None = field(default=None, init=False, repr=False)
+    _topic_paused_total: float = field(default=0.0, init=False, repr=False)
     topic_summaries: dict[str, str] = field(default_factory=dict)
     events: list[TopicEvent] = field(default_factory=list)
 
@@ -69,7 +72,22 @@ class InterviewState:
     def topic_elapsed_seconds(self) -> float:
         if self.current_topic_started_at is None:
             return 0.0
-        return max(0.0, self.clock() - self.current_topic_started_at)
+        end = self._topic_paused_at if self._topic_paused_at is not None else self.clock()
+        return max(0.0, (end - self.current_topic_started_at) - self._topic_paused_total)
+
+    def pause_topic_timer(self) -> None:
+        """Pause elapsed topic timing while a candidate is temporarily disconnected."""
+        if self._topic_paused_at is not None:
+            return
+        self._topic_paused_at = self.clock()
+
+    def resume_topic_timer(self) -> None:
+        """Resume elapsed topic timing after the candidate reconnects."""
+        if self._topic_paused_at is None:
+            return
+        if self.current_topic_started_at is not None:
+            self._topic_paused_total += max(0.0, self.clock() - self._topic_paused_at)
+        self._topic_paused_at = None
 
     @property
     def is_over_topic_budget(self) -> bool:
@@ -89,6 +107,10 @@ class InterviewState:
         self.phase = "technical"
         self.current_topic_index = 0
         self.current_topic_started_at = now
+        self._topic_paused_total = 0.0
+        if self._topic_paused_at is not None:
+            # Stay paused if the candidate is still disconnected during transition.
+            self._topic_paused_at = now
         first_topic = self.brief.topics[0]
 
         self.events.append(
@@ -135,6 +157,10 @@ class InterviewState:
         if next_index < self.total_topics:
             self.current_topic_index = next_index
             self.current_topic_started_at = now
+            self._topic_paused_total = 0.0
+            if self._topic_paused_at is not None:
+                # Stay paused if a tool call finished while the candidate was disconnected.
+                self._topic_paused_at = now
             next_topic = self.brief.topics[next_index]
             self.events.append(
                 TopicEvent(
@@ -148,6 +174,8 @@ class InterviewState:
 
         self.phase = "wrap_up"
         self.current_topic_started_at = None
+        self._topic_paused_at = None
+        self._topic_paused_total = 0.0
         self.events.append(
             TopicEvent(
                 event_type="phase_change",

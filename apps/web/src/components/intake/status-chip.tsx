@@ -29,6 +29,14 @@ const STATUS_MAP: Record<string, StatusConfig> = {
     label: "Ready",
     color: "success",
   },
+  in_progress: {
+    label: "In Progress",
+    color: "accent",
+  },
+  completed: {
+    label: "Completed",
+    color: "success",
+  },
   failed: {
     label: "Failed",
     color: "danger",

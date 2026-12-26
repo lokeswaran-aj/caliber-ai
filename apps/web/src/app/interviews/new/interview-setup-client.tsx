@@ -161,10 +161,10 @@ export function InterviewSetupClient() {
 
       <Card>
         <Card.Header>
-          <Card.Title>Step 3 &mdash; Generate Tailored Interview Plan</Card.Title>
+          <Card.Title>Step 3 &mdash; Prepare Your Mock Interview</Card.Title>
           <Card.Description>
-            Choose your target interview duration and let Sarvam 105B craft a
-            personalized topic sequence grounded in your resume and target role
+            Choose your target interview duration and let Caliber AI tailor your
+            voice interviewer to your resume and target role
           </Card.Description>
         </Card.Header>
 
@@ -277,8 +277,8 @@ export function InterviewSetupClient() {
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : null}
                 {isPending
-                  ? "Starting plan generation..."
-                  : "Generate Interview Plan"}
+                  ? "Preparing interview..."
+                  : "Prepare Interview"}
               </>
             )}
           </Button>

@@ -17,7 +17,16 @@ from caliber_api.errors import (
     register_error_handlers,
 )
 from caliber_api.queue import JobQueue
-from caliber_api.routes import demo, health, interviews, job_descriptions, me, resumes
+from caliber_api.routes import (
+    demo,
+    health,
+    internal_interviews,
+    interviews,
+    job_descriptions,
+    me,
+    resumes,
+)
+from caliber_api.services.livekit_service import LiveKitService
 from caliber_shared.storage import ObjectStorage, StorageError
 
 logger = logging.getLogger("caliber_api")
@@ -41,6 +50,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     application.state.session_factory = create_session_factory(engine)
     application.state.storage = storage
     application.state.job_queue = job_queue
+    application.state.livekit_service = LiveKitService(settings)
 
     # Best-effort bucket check on boot; never crash startup if storage is temporarily offline.
     if settings.storage_emulator_host:
@@ -83,3 +93,4 @@ app.include_router(resumes.router)
 app.include_router(job_descriptions.router)
 app.include_router(demo.router)
 app.include_router(interviews.router)
+app.include_router(internal_interviews.router)

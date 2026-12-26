@@ -116,21 +116,6 @@ export default async function DashboardPage() {
           </h2>
 
           <RecentInterviewsCard />
-
-          <Card variant="secondary">
-            <Card.Header className="flex-row items-center justify-between gap-2">
-              <Card.Title>Live Voice Interview Room</Card.Title>
-              <Chip color="default" variant="soft" size="sm">
-                Coming in Module 4
-              </Chip>
-            </Card.Header>
-            <Card.Content>
-              <p className="text-sm leading-relaxed text-muted">
-                Connect directly to the real-time LiveKit + Sarvam voice
-                interviewer using any ready interview plan above.
-              </p>
-            </Card.Content>
-          </Card>
         </section>
       </main>
     </div>

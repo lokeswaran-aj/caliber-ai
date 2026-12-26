@@ -11,6 +11,12 @@ from caliber_api.services.errors import (
     TransientExtractionError,
 )
 from caliber_api.services.firecrawl_client import FirecrawlScraper
+from caliber_api.services.livekit_service import (
+    LiveKitService,
+    LiveKitServiceDep,
+    LiveKitUnavailableError,
+    get_livekit_service,
+)
 from caliber_api.services.pdf_intake import (
     ValidatedPdfUpload,
     build_document_gcs_key,
@@ -26,6 +32,9 @@ __all__ = [
     "ExtractionError",
     "FirecrawlScraper",
     "LINKEDIN_ERROR_MESSAGE",
+    "LiveKitService",
+    "LiveKitServiceDep",
+    "LiveKitUnavailableError",
     "NonRetryableExtractionError",
     "SarvamExtractor",
     "TransientExtractionError",
@@ -33,6 +42,7 @@ __all__ = [
     "build_document_gcs_key",
     "generate_interview_brief",
     "get_demo_preset",
+    "get_livekit_service",
     "list_demo_presets",
     "normalize_plan_draft_to_brief",
     "sanitize_filename",

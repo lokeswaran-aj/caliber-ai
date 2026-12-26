@@ -21,11 +21,14 @@ Candidate Browser (apps/web)
   ├─ 2. Upload Resume PDF + JD (URL / PDF / text, or Demo Preset) → apps/api (202 Accepted) [Module 3]
   │     └─ stores uploaded PDFs in bucket → ARQ worker runs Sarvam Document AI extract / Firecrawl + sarvam-105b
   │     └─ reads active user_memories [Module 6] → ARQ worker runs Sarvam 105B to generate InterviewBrief JSON
-  ├─ 3. Click "Start Interview" → apps/api creates LiveKit room + dispatches agent → returns LiveKit token  [Module 4]
+  ├─ 3. Click "Join Interview" (with consent) → apps/api mints LiveKit token embedding RoomConfiguration agent dispatch [Module 4]
+  │     └─ LiveKit creates per-attempt room on candidate connect & dispatches apps/agent; agent marks row in_progress via /internal/interviews/{id}/started
   ├─ 4. Live WebRTC audio ↔ LiveKit Cloud ↔ apps/agent                                    [Modules 1 & 4]
   │     ├─ Agent loads InterviewBrief (local fixture standalone; /internal/interviews/{id}/context in Module 4+)
+  │     ├─ session_host=False + can_publish_data=False + text_input=False prevent client plan/tool-result leaks
   │     ├─ IntroAgent → TechnicalInterviewerAgent (advance_topic) → WrapUpAgent
   │     ├─ Pipeline: Sarvam STTRealtime (saaras:v4) → sarvam-105b-conversations → bulbul:v4-flash
+  │     ├─ 60s reconnect grace window pauses topic timer on drop and resumes smoothly on fast Rejoin
   │     └─ RecorderIO records mixed user + agent audio on one absolute timeline
   ├─ 5. Call ends (on_session_end):                                                       [Modules 1 & 5]
   │     └─ Agent exports mono MP3 + timestamped transcript JSON (local in Module 1; bucket + /complete in Module 5)
@@ -75,5 +78,5 @@ Candidate Browser (apps/web)
 | API (`apps/api`) | `uv run --directory apps/api fastapi dev` | Cloud Run | Module 2 |
 | Object Bucket | Docker `fsouza/fake-gcs-server` (`STORAGE_EMULATOR_HOST`) | Google Cloud Storage (`gs://...`) | Module 3 |
 | LiveKit Room | LiveKit Cloud (dev project) | LiveKit Cloud | Modules 1 & 4 |
-| Voice Agent (`apps/agent`) | `lk agent dev apps/agent/src/caliber_agent/server.py` | GCP Compute Engine VM (or LiveKit Cloud Agents) | Module 1 |
+| Voice Agent (`apps/agent`) | `lk agent dev --deployment local apps/agent/src/caliber_agent/server.py` | GCP Compute Engine VM (or LiveKit Cloud Agents) | Modules 1 & 4 |
 | Redis + Worker | Docker `redis:7-alpine` + `uv run --package caliber-api arq` | Memorystore / Redis + Cloud Run worker | Module 3 |

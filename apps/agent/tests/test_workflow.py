@@ -35,7 +35,7 @@ def _live_sarvam_llm() -> sarvam.LLM:
 # ---------------------------------------------------------------------------
 
 
-def test_intro_prompt_includes_role_candidate_and_voice_rules(
+def test_intro_prompt_includes_role_candidate_ai_disclosure_and_voice_rules(
     sample_brief: InterviewBrief,
 ) -> None:
     state = InterviewState(brief=sample_brief)
@@ -44,6 +44,8 @@ def test_intro_prompt_includes_role_candidate_and_voice_rules(
 
     assert "Sam" in prompt
     assert "Full-Stack + AI Engineer" in prompt
+    assert "ai technical interviewer" in prompt.lower()
+    assert "ai interviewer" in prompt.lower()
     assert "start_technical_round" in prompt
     assert "markdown" in prompt.lower()
 
@@ -68,7 +70,7 @@ def test_technical_prompt_scopes_to_active_topic_and_includes_memory_probe(
     assert "Only checked Redis cache" in topic2_prompt
 
 
-def test_wrap_up_prompt_summarizes_completed_topics(
+def test_wrap_up_prompt_summarizes_completed_topics_without_promising_report(
     sample_brief: InterviewBrief,
 ) -> None:
     state = InterviewState(brief=sample_brief)
@@ -83,6 +85,9 @@ def test_wrap_up_prompt_summarizes_completed_topics(
     assert "Webhook Idempotency" in prompt
     assert "end_interview" in prompt
     assert "numeric score" in prompt.lower()
+    assert "session has been saved" not in prompt.lower()
+    assert "do not claim recordings are saved" in prompt.lower()
+    assert "do not" in prompt.lower() and "written report" in prompt.lower()
 
 
 def test_technical_prompt_does_not_leak_unmatched_memory_probe(
@@ -166,19 +171,20 @@ async def test_advance_topic_guards_parallel_calls_in_same_speech_handle(
     assert state.phase == "wrap_up"
 
 
-async def test_intro_agent_runs_on_ready_before_greeting(
+async def test_intro_agent_runs_on_ready_before_greeting_and_discloses_ai(
     monkeypatch: pytest.MonkeyPatch,
     sample_brief: InterviewBrief,
 ) -> None:
     state = InterviewState(brief=sample_brief)
     order: list[str] = []
+    captured_instructions: list[str] = []
 
     async def _on_ready() -> None:
         order.append("on_ready")
 
     class _FakeSession:
         async def generate_reply(self, *, instructions: str) -> None:
-            assert instructions
+            captured_instructions.append(instructions)
             order.append("generate_reply")
 
     agent = IntroAgent(state=state, on_ready=_on_ready)
@@ -186,6 +192,29 @@ async def test_intro_agent_runs_on_ready_before_greeting(
 
     await agent.on_enter()
     assert order == ["on_ready", "generate_reply"]
+    assert "ai technical interviewer" in captured_instructions[0].lower()
+
+
+async def test_wrap_up_agent_greeting_does_not_claim_saved_or_report(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
+) -> None:
+    state = InterviewState(brief=sample_brief)
+    captured_instructions: list[str] = []
+
+    class _FakeSession:
+        async def generate_reply(self, *, instructions: str) -> None:
+            captured_instructions.append(instructions)
+
+    agent = WrapUpAgent(state=state)
+    monkeypatch.setattr(WrapUpAgent, "session", property(lambda _self: _FakeSession()))
+
+    await agent.on_enter()
+    assert len(captured_instructions) == 1
+    lowered = captured_instructions[0].lower()
+    assert "complete" in lowered
+    assert "saved" not in lowered
+    assert "report" not in lowered
 
 
 # ---------------------------------------------------------------------------
@@ -345,9 +374,10 @@ async def test_technical_advances_topics_and_hands_off_to_wrap_up(
         await wrap_msg.judge(
             llm,
             intent=(
-                "Thanks the candidate, notes the interview is wrapped up, mentions feedback "
-                "will be available shortly, and does not start a new technical interview "
-                "question (inviting a quick closing question about the role or process is fine)."
+                "Thanks the candidate, notes the interview is complete, does not promise an "
+                "immediate written report or numeric score, and does not start a new technical "
+                "interview question (inviting a quick closing question about the role or process "
+                "is fine)."
             ),
         )
         assert state.phase == "wrap_up"

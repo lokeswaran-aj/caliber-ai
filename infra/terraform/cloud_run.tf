@@ -197,6 +197,21 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
+        name  = "LIVEKIT_AGENT_NAME"
+        value = "caliber-interviewer"
+      }
+
+      env {
+        name  = "LIVEKIT_AGENT_DEPLOYMENT"
+        value = ""
+      }
+
+      env {
+        name  = "RECONNECT_GRACE_SECONDS"
+        value = "60"
+      }
+
+      env {
         name = "DATABASE_URL"
         value_source {
           secret_key_ref {
@@ -211,6 +226,46 @@ resource "google_cloud_run_v2_service" "api" {
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.redis_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "LIVEKIT_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.livekit_url.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "LIVEKIT_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.livekit_api_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "LIVEKIT_API_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.livekit_api_secret.secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "INTERNAL_API_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.internal_api_secret.secret_id
             version = "latest"
           }
         }
@@ -255,8 +310,13 @@ resource "google_cloud_run_v2_service" "api" {
     google_storage_bucket_iam_member.api_uploads,
     google_secret_manager_secret_iam_member.api_database_url,
     google_secret_manager_secret_iam_member.api_redis_url,
+    google_secret_manager_secret_iam_member.api_livekit_url,
+    google_secret_manager_secret_iam_member.api_livekit_api_key,
+    google_secret_manager_secret_iam_member.api_livekit_api_secret,
+    google_secret_manager_secret_iam_member.api_internal_api_secret,
     google_secret_manager_secret_version.database_url,
     google_secret_manager_secret_version.redis_url,
+    google_secret_manager_secret_version.internal_api_secret,
     google_sql_database.app,
     google_sql_user.app,
   ]

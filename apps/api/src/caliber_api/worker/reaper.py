@@ -6,7 +6,7 @@ import logging
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from caliber_api.models import DocumentStatus, Interview, InterviewStatus, JobDescription, Resume
@@ -15,13 +15,19 @@ from caliber_api.worker.common import STALE_JOB_ERROR_MESSAGE, STALE_JOB_TIMEOUT
 
 logger = logging.getLogger("caliber_api.worker.reaper")
 
+STALE_IN_PROGRESS_INTERVIEW_HOURS = 2
+
 
 async def reap_stale_jobs(ctx: dict[str, Any]) -> dict[str, int]:
-    """Fail in-progress rows whose ``updated_at`` is older than the stale timeout threshold."""
+    """Fail stale intake/planning jobs and complete abandoned live interviews."""
     session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
     stale_minutes = int(ctx.get("stale_job_timeout_minutes", STALE_JOB_TIMEOUT_MINUTES))
-    cutoff = utcnow() - timedelta(minutes=stale_minutes)
+    stale_live_hours = int(
+        ctx.get("stale_in_progress_interview_hours", STALE_IN_PROGRESS_INTERVIEW_HOURS)
+    )
     now = utcnow()
+    cutoff = now - timedelta(minutes=stale_minutes)
+    live_cutoff = now - timedelta(hours=stale_live_hours)
 
     async with session_factory() as session:
         resume_res = await session.execute(
@@ -64,12 +70,25 @@ async def reap_stale_jobs(ctx: dict[str, Any]) -> dict[str, int]:
                 updated_at=now,
             )
         )
+        in_progress_res = await session.execute(
+            update(Interview)
+            .where(
+                Interview.status == InterviewStatus.IN_PROGRESS.value,
+                func.coalesce(Interview.started_at, Interview.updated_at) < live_cutoff,
+            )
+            .values(
+                status=InterviewStatus.COMPLETED.value,
+                ended_at=now,
+                updated_at=now,
+            )
+        )
         await session.commit()
 
     counts = {
         "resumes": int(resume_res.rowcount or 0),
         "job_descriptions": int(jd_res.rowcount or 0),
         "interviews": int(interview_res.rowcount or 0),
+        "in_progress_interviews": int(in_progress_res.rowcount or 0),
     }
     if any(counts.values()):
         logger.warning("Reaped stale background jobs: %s", counts)

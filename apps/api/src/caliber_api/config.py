@@ -41,12 +41,25 @@ class ApiSettings(BaseSettings):
     sarvam_api_key: str | None = None
     firecrawl_api_key: str | None = None
 
+    # LiveKit & internal agent callbacks
+    livekit_url: str | None = None
+    livekit_api_key: str | None = None
+    livekit_api_secret: str | None = None
+    livekit_agent_name: str = "caliber-interviewer"
+    livekit_agent_deployment: str = ""
+    internal_api_secret: str | None = None
+    reconnect_grace_seconds: int = 60
+
     # Intake & concurrency limits
     max_pdf_upload_bytes: int = 10 * 1024 * 1024
     max_active_jobs_per_user: int = 3
 
     @field_validator(
-        "better_auth_url", "better_auth_jwks_url", "storage_emulator_host", mode="after"
+        "better_auth_url",
+        "better_auth_jwks_url",
+        "storage_emulator_host",
+        "livekit_url",
+        mode="after",
     )
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:

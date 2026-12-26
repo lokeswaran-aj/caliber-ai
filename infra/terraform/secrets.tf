@@ -3,6 +3,11 @@ resource "random_password" "better_auth_secret" {
   special = false
 }
 
+resource "random_password" "internal_api_secret" {
+  length  = 48
+  special = false
+}
+
 # --- Terraform-managed runtime secrets ---
 
 resource "google_secret_manager_secret" "database_url" {
@@ -65,6 +70,23 @@ resource "google_secret_manager_secret_version" "redis_url" {
     google_redis_instance.queue.host,
     google_redis_instance.queue.port,
   )
+}
+
+resource "google_secret_manager_secret" "internal_api_secret" {
+  project   = var.project_id
+  secret_id = "${local.prefix}-internal-api-secret"
+  labels    = local.labels
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret_version" "internal_api_secret" {
+  secret      = google_secret_manager_secret.internal_api_secret.id
+  secret_data = random_password.internal_api_secret.result
 }
 
 # --- External provider secret shells (values added out-of-band via gcloud so keys never enter tfstate) ---

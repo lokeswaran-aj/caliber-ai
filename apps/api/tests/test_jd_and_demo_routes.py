@@ -220,8 +220,14 @@ async def test_demo_presets_list_and_idempotent_apply(
     assert first_body["resume"]["status"] == "ready"
     assert first_body["resume"]["candidate_name"] == "Aarav Sharma"
     assert first_body["job_description"]["status"] == "ready"
-    assert first_body["job_description"]["role_title"] == "Full-Stack + AI Engineer"
-    assert first_body["job_description"]["company_name"] == "VayuGrid AI"
+    assert (
+        first_body["job_description"]["role_title"]
+        == "Software Development Engineer 2, Model API Platform"
+    )
+    assert first_body["job_description"]["company_name"] == "Sarvam AI"
+    assert first_body["job_description"]["source_url"].startswith(
+        "https://jobs.ashbyhq.com/sarvam/"
+    )
 
     # Second apply for same user + preset -> 200 OK reusing exact same IDs (idempotent)
     second = await api_client.post("/api/demo/presets/fullstack_ai")
@@ -230,13 +236,31 @@ async def test_demo_presets_list_and_idempotent_apply(
     assert second_body["resume"]["id"] == first_body["resume"]["id"]
     assert second_body["job_description"]["id"] == first_body["job_description"]["id"]
 
+    # Existing stale demo rows refresh in place when preset definitions change
+    async with pg_session_factory() as session:
+        existing_jd = await session.get(JobDescription, UUID(first_body["job_description"]["id"]))
+        assert existing_jd is not None
+        existing_jd.extracted_json = {
+            **existing_jd.extracted_json,
+            "company_name": "Old Company",
+        }
+        await session.commit()
+
+    refreshed = await api_client.post("/api/demo/presets/fullstack_ai")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["job_description"]["id"] == first_body["job_description"]["id"]
+    assert refreshed.json()["job_description"]["company_name"] == "Sarvam AI"
+
     # Lists show exactly 1 resume and 1 JD (no duplicates created)
     resumes_list = await api_client.get("/api/resumes")
     jds_list = await api_client.get("/api/job-descriptions")
     assert len(resumes_list.json()["items"]) == 1
     assert len(jds_list.json()["items"]) == 1
-    assert jds_list.json()["items"][0]["role_title"] == "Full-Stack + AI Engineer"
-    assert jds_list.json()["items"][0]["company_name"] == "VayuGrid AI"
+    assert (
+        jds_list.json()["items"][0]["role_title"]
+        == "Software Development Engineer 2, Model API Platform"
+    )
+    assert jds_list.json()["items"][0]["company_name"] == "Sarvam AI"
 
 
 async def test_demo_preset_concurrency_jd_consent_malformed_url_and_deleted_user(

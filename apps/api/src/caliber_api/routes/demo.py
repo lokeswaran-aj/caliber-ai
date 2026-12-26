@@ -86,6 +86,9 @@ async def apply_demo_preset(
         )
 
     now = utcnow()
+    resume_payload = preset.resume.model_dump(mode="json")
+    jd_payload = preset.job_description.model_dump(mode="json")
+
     resume_stmt = (
         pg_insert(Resume)
         .values(
@@ -94,7 +97,7 @@ async def apply_demo_preset(
             source_type=ResumeSourceType.DEMO.value,
             demo_preset_id=preset.preset_id,
             status=DocumentStatus.READY.value,
-            extracted_json=preset.resume.model_dump(mode="json"),
+            extracted_json=resume_payload,
             created_at=now,
             updated_at=now,
         )
@@ -111,8 +114,10 @@ async def apply_demo_preset(
             user_id=user.user_id,
             source_type=JobDescriptionSourceType.DEMO.value,
             demo_preset_id=preset.preset_id,
+            source_url=preset.source_url,
+            raw_text=preset.raw_text,
             status=DocumentStatus.READY.value,
-            extracted_json=preset.job_description.model_dump(mode="json"),
+            extracted_json=jd_payload,
             created_at=now,
             updated_at=now,
         )
@@ -158,6 +163,27 @@ async def apply_demo_preset(
             code="INTERNAL_SERVER_ERROR",
             message="Failed to load demo preset records.",
         )
+
+    # Refresh existing demo rows in place if preset definitions were updated.
+    needs_refresh = False
+    if resume_row.extracted_json != resume_payload:
+        resume_row.extracted_json = resume_payload
+        resume_row.status = DocumentStatus.READY.value
+        resume_row.updated_at = now
+        needs_refresh = True
+    if (
+        jd_row.extracted_json != jd_payload
+        or jd_row.source_url != preset.source_url
+        or jd_row.raw_text != preset.raw_text
+    ):
+        jd_row.extracted_json = jd_payload
+        jd_row.source_url = preset.source_url
+        jd_row.raw_text = preset.raw_text
+        jd_row.status = DocumentStatus.READY.value
+        jd_row.updated_at = now
+        needs_refresh = True
+    if needs_refresh:
+        await commit_for_user(db)
 
     created = inserted_resume_id is not None or inserted_jd_id is not None
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK

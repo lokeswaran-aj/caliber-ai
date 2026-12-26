@@ -121,7 +121,7 @@ async def test_upload_list_get_and_delete_resume_flow(
     assert "extracted_json" not in items[1]
     assert "gcs_key" not in items[1]
     assert items[1]["candidate_name"] == "Aarav Sharma"
-    assert items[1]["headline"] == "Full-Stack & Applied AI Engineer"
+    assert items[1]["headline"] == "AI & Real-Time Systems Engineer"
 
     # 3. Detail returns full extracted_json for owner, 404 for other user's ID
     detail_resp = await api_client.get(f"/api/resumes/{older_id}")

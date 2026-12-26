@@ -175,8 +175,8 @@ async def test_interview_create_guards_list_detail_and_delete(
     created = ok_resp.json()
     iv_id = UUID(created["id"])
     assert created["status"] == "queued"
-    assert created["role_title"] == "Full-Stack + AI Engineer"
-    assert created["company_name"] == "VayuGrid AI"
+    assert created["role_title"] == "Software Development Engineer 2, Model API Platform"
+    assert created["company_name"] == "Sarvam AI"
     assert created["target_duration_min"] == 20
     job_queue.enqueue_generate_interview_plan.assert_awaited_once_with(iv_id)
 

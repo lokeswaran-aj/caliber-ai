@@ -1,8 +1,16 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import { formatFileSize, MAX_PDF_UPLOAD_BYTES } from "@/lib/intake-api";
-import { Alert, Button, Checkbox, Spinner } from "@heroui/react";
-import { type ChangeEvent, type DragEvent, useId, useRef, useState } from "react";
+import { Alert, Button, Checkbox } from "@heroui/react";
+import {
+  type ChangeEvent,
+  type DragEvent,
+  type MouseEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 export interface PdfUploadDropzoneProps {
   label: string;
@@ -38,16 +46,27 @@ export function PdfUploadDropzone({
   onUpload,
   disabled = false,
 }: PdfUploadDropzoneProps) {
-  const inputId = useId();
   const consentId = useId();
+  const descriptionId = useId();
+  const limitsId = useId();
+  const errorId = useId();
+  const readinessHintId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const chooseButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [clientError, setClientError] = useState<string | null>(null);
+  const [statusAnnouncement, setStatusAnnouncement] = useState("");
   const [hasConsent, setHasConsent] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const isLocked = disabled || isUploading;
+
+  const openFilePicker = () => {
+    if (!isLocked) {
+      fileInputRef.current?.click();
+    }
+  };
 
   const pickFile = (file: File | null) => {
     if (!file) {
@@ -57,16 +76,30 @@ export function PdfUploadDropzone({
     if (validationError) {
       setClientError(validationError);
       setSelectedFile(null);
+      setStatusAnnouncement(validationError);
       return;
     }
     setClientError(null);
     setSelectedFile(file);
+    setStatusAnnouncement(
+      `Selected ${file.name}, ${formatFileSize(file.size)}.`,
+    );
   };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     pickFile(event.target.files?.[0] ?? null);
-    // Reset input value so selecting the same file again still fires onChange.
     event.target.value = "";
+  };
+
+  const handleDropzoneClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (isLocked || selectedFile) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, label")) {
+      return;
+    }
+    openFilePicker();
   };
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -78,6 +111,9 @@ export function PdfUploadDropzone({
 
   const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      return;
+    }
     setIsDragging(false);
   };
 
@@ -90,6 +126,15 @@ export function PdfUploadDropzone({
     pickFile(event.dataTransfer.files?.[0] ?? null);
   };
 
+  const handleRemoveFile = () => {
+    setSelectedFile(null);
+    setClientError(null);
+    setStatusAnnouncement("Selected file removed.");
+    requestAnimationFrame(() => {
+      chooseButtonRef.current?.focus();
+    });
+  };
+
   const handleUploadClick = async () => {
     if (!selectedFile || !hasConsent || isLocked) {
       return;
@@ -98,6 +143,7 @@ export function PdfUploadDropzone({
       await onUpload(selectedFile);
       setSelectedFile(null);
       setClientError(null);
+      setStatusAnnouncement("PDF uploaded.");
     } catch {
       // Error feedback is handled via the parent's errorMessage prop.
     }
@@ -105,22 +151,37 @@ export function PdfUploadDropzone({
 
   const activeError = clientError ?? errorMessage ?? null;
   const canSubmit = Boolean(selectedFile) && hasConsent && !isLocked;
+  const chooseDescribedBy = [
+    descriptionId,
+    limitsId,
+    activeError ? errorId : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const readinessHint = !selectedFile
+    ? "Choose a PDF and confirm permission above to upload."
+    : !hasConsent
+      ? "Confirm permission above to enable upload."
+      : null;
 
   return (
     <div className="space-y-4">
       <div
+        onClick={handleDropzoneClick}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-7 text-center transition-colors ${
+        className={`flex flex-col items-center justify-center rounded-lg border border-dashed px-5 py-6 text-center transition-colors ${
           isDragging
-            ? "border-accent bg-accent/5"
-            : "border-separator bg-surface-secondary/50"
-        } ${isLocked ? "opacity-60" : ""}`}
+            ? "border-accent bg-accent-soft"
+            : selectedFile
+              ? "border-border bg-surface"
+              : "cursor-pointer border-field-border bg-surface/75 hover:border-foreground/35 hover:bg-surface"
+        } ${isLocked ? "cursor-not-allowed opacity-60" : ""}`}
       >
         <input
           ref={fileInputRef}
-          id={inputId}
           type="file"
           accept=".pdf,application/pdf"
           aria-label={label}
@@ -130,14 +191,14 @@ export function PdfUploadDropzone({
           onChange={handleFileChange}
         />
 
-        <div className="mb-2 flex size-10 items-center justify-center rounded-full bg-surface text-foreground shadow-xs">
+        <div className="mb-2 text-muted">
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             strokeWidth={1.75}
-            className="size-5"
+            className="size-4"
           >
             <path
               strokeLinecap="round"
@@ -148,43 +209,61 @@ export function PdfUploadDropzone({
         </div>
 
         <p className="text-sm font-medium text-foreground">{label}</p>
-        <p className="mt-1 text-xs text-muted">{description}</p>
+        <p id={descriptionId} className="mt-1 max-w-md text-xs text-muted">
+          {description}
+        </p>
 
         {selectedFile ? (
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-lg bg-surface px-3 py-1.5 text-xs text-foreground shadow-xs">
-            <span className="max-w-[220px] truncate font-medium">
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-foreground">
+            <span className="max-w-56 truncate font-medium">
               {selectedFile.name}
             </span>
-            <span className="text-muted">
-              ({formatFileSize(selectedFile.size)})
+            <span className="font-mono tabular-nums text-muted">
+              {formatFileSize(selectedFile.size)}
             </span>
             <button
               type="button"
               disabled={isLocked}
-              onClick={() => {
-                setSelectedFile(null);
-                setClientError(null);
-              }}
-              className="ml-1 rounded px-1 text-muted underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              aria-label={`Replace ${selectedFile.name}`}
+              onClick={openFilePicker}
+              className="inline-flex min-h-7 items-center rounded-md px-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              Replace
+            </button>
+            <button
+              type="button"
+              disabled={isLocked}
+              aria-label={`Remove ${selectedFile.name}`}
+              onClick={handleRemoveFile}
+              className="inline-flex min-h-7 items-center rounded-md px-2 text-xs font-medium text-muted transition-colors hover:bg-surface-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               Remove
             </button>
           </div>
         ) : (
-          <div className="mt-3 flex flex-col items-center gap-2">
+          <div className="mt-3.5 flex flex-col items-center gap-1.5">
             <Button
+              ref={chooseButtonRef}
               type="button"
               size="sm"
               variant="secondary"
+              aria-describedby={chooseDescribedBy}
               isDisabled={isLocked}
-              onPress={() => fileInputRef.current?.click()}
+              onPress={openFilePicker}
+              className="rounded-lg"
             >
               Choose PDF File
             </Button>
-            <p className="text-xs text-muted">PDF only &middot; Up to 10 MB</p>
+            <p id={limitsId} className="text-xs text-muted">
+              PDF only &middot; Up to 10 MB
+            </p>
           </div>
         )}
       </div>
+
+      <span className="sr-only" aria-live="polite">
+        {statusAnnouncement}
+      </span>
 
       <Checkbox
         id={consentId}
@@ -203,7 +282,7 @@ export function PdfUploadDropzone({
       </Checkbox>
 
       {activeError ? (
-        <Alert status="danger" role="alert">
+        <Alert id={errorId} status="danger" role="alert">
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Title>Upload error</Alert.Title>
@@ -212,18 +291,27 @@ export function PdfUploadDropzone({
         </Alert>
       ) : null}
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {readinessHint ? (
+          <p id={readinessHintId} className="text-xs text-muted">
+            {readinessHint}
+          </p>
+        ) : (
+          <span />
+        )}
         <Button
           variant="primary"
           size="sm"
+          aria-describedby={readinessHint ? readinessHintId : undefined}
           isDisabled={!canSubmit}
           isPending={isUploading}
           onPress={() => void handleUploadClick()}
+          className="rounded-lg"
         >
           {({ isPending }) => (
             <>
-              {isPending ? <Spinner color="current" size="sm" /> : null}
-              {isPending ? "Uploading PDF..." : uploadButtonLabel}
+              {isPending ? <InlineSpinner /> : null}
+              {isPending ? "Uploading PDF…" : uploadButtonLabel}
             </>
           )}
         </Button>

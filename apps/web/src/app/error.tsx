@@ -1,7 +1,7 @@
 "use client";
 
 import { BrandMark } from "@/components/brand-mark";
-import { Alert, Button, Card } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { buttonVariants } from "@heroui/styles";
 import Link from "next/link";
 import { useEffect } from "react";
@@ -17,47 +17,41 @@ export default function RootError({ error, retry }: RootErrorProps) {
   }, [error]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-6 sm:px-6">
-        <BrandMark />
+    <div className="flex min-h-dvh flex-col bg-background">
+      <header className="border-b border-separator bg-surface">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+          <BrandMark />
+        </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 pb-16 pt-4 sm:px-6">
-        <Card className="w-full p-2 sm:p-3">
-          <Card.Header className="gap-1.5 pb-2">
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12 focus:outline-none sm:px-6"
+      >
+        <div className="space-y-6">
+          <div className="space-y-1.5">
+            <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground">
               Something went wrong
             </h1>
-            <Card.Description>
-              We hit a temporary problem loading this page.
-            </Card.Description>
-          </Card.Header>
+            <p role="alert" className="text-sm leading-relaxed text-muted">
+              We hit a temporary problem loading this page. Try again in a
+              moment, or return home.
+            </p>
+          </div>
 
-          <Card.Content className="space-y-4 pt-2">
-            <Alert status="danger" role="alert">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Title>Service temporarily unavailable</Alert.Title>
-                <Alert.Description>
-                  Please try again in a moment. If the issue persists, confirm
-                  your connection and reload.
-                </Alert.Description>
-              </Alert.Content>
-            </Alert>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Button variant="primary" onPress={retry}>
-                Try again
-              </Button>
-              <Link
-                href="/"
-                className={buttonVariants({ variant: "outline" })}
-              >
-                Back to home
-              </Link>
-            </div>
-          </Card.Content>
-        </Card>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" className="rounded-lg" onPress={retry}>
+              Try again
+            </Button>
+            <Link
+              href="/"
+              className={`${buttonVariants({ variant: "outline" })} rounded-lg`}
+            >
+              Back to home
+            </Link>
+          </div>
+        </div>
       </main>
     </div>
   );

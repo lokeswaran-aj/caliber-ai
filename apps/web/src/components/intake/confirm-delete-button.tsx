@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertDialog, Button, Spinner } from "@heroui/react";
+import { InlineSpinner } from "@/components/inline-spinner";
+import { AlertDialog, Button } from "@heroui/react";
 
 export interface ConfirmDeleteButtonProps {
   itemName: string;
@@ -28,13 +29,23 @@ export function ConfirmDeleteButton({
         aria-label={`Delete ${itemName}`}
         isPending={isPending}
         isDisabled={isDisabled}
+        className="text-muted hover:text-danger"
       >
-        {({ isPending: pending }) => (pending ? <Spinner size="sm" /> : "Delete")}
+        {({ isPending: pending }) =>
+          pending ? (
+            <>
+              <InlineSpinner />
+              <span className="sr-only">Deleting…</span>
+            </>
+          ) : (
+            "Delete"
+          )
+        }
       </Button>
 
       <AlertDialog.Backdrop>
         <AlertDialog.Container>
-          <AlertDialog.Dialog className="sm:max-w-[420px]">
+          <AlertDialog.Dialog className="sm:max-w-md">
             <AlertDialog.CloseTrigger />
             <AlertDialog.Header>
               <AlertDialog.Icon status="danger" />
@@ -52,12 +63,13 @@ export function ConfirmDeleteButton({
               </p>
             </AlertDialog.Body>
             <AlertDialog.Footer>
-              <Button slot="close" variant="tertiary">
+              <Button slot="close" variant="tertiary" className="rounded-lg">
                 Cancel
               </Button>
               <Button
                 slot="close"
                 variant="danger"
+                className="rounded-lg"
                 onPress={onConfirm}
               >
                 Delete {itemKind}

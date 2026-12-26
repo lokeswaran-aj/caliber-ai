@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import { IntakeSectionShell } from "@/components/intake/intake-section-shell";
 import { PdfUploadDropzone } from "@/components/intake/pdf-upload-dropzone";
 import { usePollingResource } from "@/hooks/use-polling-resource";
@@ -25,12 +26,11 @@ import {
 import {
   Alert,
   Button,
-  Chip,
+  Description,
   FieldError,
   Form,
   Input,
   Label,
-  Spinner,
   Tabs,
   TextArea,
   TextField,
@@ -98,7 +98,7 @@ function getJdLabel(jd: JobDescriptionSummary): string {
     }
   }
   if (jd.demo_preset_id) {
-    return `Demo JD (${jd.demo_preset_id})`;
+    return `Sample Role (${jd.demo_preset_id})`;
   }
   return "Pasted Job Description";
 }
@@ -107,7 +107,7 @@ function getSourceBadge(sourceType: string): string {
   if (sourceType === "url") return "URL";
   if (sourceType === "pdf") return "PDF";
   if (sourceType === "text") return "Text";
-  if (sourceType === "demo") return "Demo";
+  if (sourceType === "demo") return "Sample";
   return sourceType;
 }
 
@@ -125,25 +125,22 @@ function ExtractedJdPreview({ jd }: { jd: ExtractedJobDescription }) {
   const combinedSkills = Array.from(
     new Set([...jd.required_skills, ...jd.tech_stack]),
   );
+  const hasDetails =
+    jd.responsibilities.length > 0 || jd.interview_focus_areas.length > 0;
 
   return (
-    <div className="space-y-4 rounded-xl border border-separator bg-surface-secondary/50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-base font-semibold text-foreground">
-            {jd.role_title ?? "Target Role"}
+    <div className="space-y-3.5">
+      <div>
+        <p className="text-sm font-semibold text-foreground">
+          {jd.role_title ?? "Target Role"}
+        </p>
+        {jd.company_name || jd.location || jd.experience_level ? (
+          <p className="mt-0.5 text-xs text-muted">
+            {[jd.company_name, jd.location, jd.experience_level]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-          {jd.company_name || jd.location || jd.experience_level ? (
-            <p className="mt-0.5 text-xs text-muted">
-              {[jd.company_name, jd.location, jd.experience_level]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          ) : null}
-        </div>
-        <Chip color="success" variant="soft" size="sm">
-          Extracted
-        </Chip>
+        ) : null}
       </div>
 
       {jd.role_summary ? (
@@ -153,56 +150,56 @@ function ExtractedJdPreview({ jd }: { jd: ExtractedJobDescription }) {
       ) : null}
 
       {combinedSkills.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Required Skills &amp; Tech Stack
+        <div className="space-y-1">
+          <p className="text-xs font-semibold text-foreground">
+            Required skills &amp; stack ({combinedSkills.length})
           </p>
-          <div className="flex flex-wrap gap-1.5">
-            {combinedSkills.slice(0, 18).map((skill, idx) => (
-              <Chip
-                key={`${skill}-${idx}`}
-                color="default"
-                variant="secondary"
-                size="sm"
-              >
-                {skill}
-              </Chip>
-            ))}
-          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            {combinedSkills.slice(0, 18).join(" · ")}
+            {combinedSkills.length > 18
+              ? ` · +${combinedSkills.length - 18} more`
+              : ""}
+          </p>
         </div>
       ) : null}
 
-      {jd.responsibilities.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Key Responsibilities ({jd.responsibilities.length})
-          </p>
-          <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted">
-            {jd.responsibilities.slice(0, 4).map((resp, idx) => (
-              <li key={idx}>{resp}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {hasDetails ? (
+        <details className="group border-t border-separator pt-2.5">
+          <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between gap-2 rounded-md py-1 text-xs font-medium text-foreground transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
+            <span>
+              Role responsibilities &amp; focus areas (
+              {jd.responsibilities.length})
+            </span>
+            <span className="text-muted group-open:hidden">Show</span>
+            <span className="hidden text-muted group-open:inline">Hide</span>
+          </summary>
 
-      {jd.interview_focus_areas.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted">
-            Likely Interview Focus Areas
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {jd.interview_focus_areas.slice(0, 6).map((area, idx) => (
-              <Chip
-                key={`${area}-${idx}`}
-                color="accent"
-                variant="soft"
-                size="sm"
-              >
-                {area}
-              </Chip>
-            ))}
+          <div className="mt-3.5 space-y-3.5">
+            {jd.responsibilities.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-foreground">
+                  Key responsibilities
+                </p>
+                <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted">
+                  {jd.responsibilities.slice(0, 4).map((resp, idx) => (
+                    <li key={idx}>{resp}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {jd.interview_focus_areas.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-foreground">
+                  Likely interview focus areas
+                </p>
+                <p className="text-xs leading-relaxed text-muted">
+                  {jd.interview_focus_areas.slice(0, 6).join(" · ")}
+                </p>
+              </div>
+            ) : null}
           </div>
-        </div>
+        </details>
       ) : null}
     </div>
   );
@@ -210,8 +207,9 @@ function ExtractedJdPreview({ jd }: { jd: ExtractedJobDescription }) {
 
 export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
   const queryClient = useQueryClient();
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const jdsListQuery = useQuery({
@@ -237,7 +235,9 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
   });
 
   const handleCreated = (created: JobDescriptionDetail) => {
-    setSubmitError(null);
+    setUrlError(null);
+    setPdfError(null);
+    setTextError(null);
     setDeleteError(null);
     queryClient.setQueryData(
       intakeQueryKeys.jobDescription(created.id),
@@ -251,7 +251,8 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
 
   const urlForm = useForm<JdUrlValues>({
     resolver: zodResolver(jdUrlSchema),
-    mode: "onChange",
+    mode: "onBlur",
+    reValidateMode: "onChange",
     defaultValues: { sourceUrl: "" },
   });
 
@@ -267,7 +268,7 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
       handleCreated(created);
     },
     onError: (err) => {
-      setSubmitError(getApiErrorMessage(err));
+      setUrlError(getApiErrorMessage(err));
     },
   });
 
@@ -278,7 +279,7 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
       handleCreated(created);
     },
     onError: (err) => {
-      setSubmitError(getApiErrorMessage(err));
+      setTextError(getApiErrorMessage(err));
     },
   });
 
@@ -288,19 +289,21 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
       handleCreated(created);
     },
     onError: (err) => {
-      setSubmitError(getApiErrorMessage(err));
+      setPdfError(getApiErrorMessage(err));
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: async (jdId: string) => {
-      setDeletingId(jdId);
       setDeleteError(null);
       await deleteJobDescription(jdId);
       return jdId;
     },
     onSuccess: (deletedId) => {
-      setDeletingId(null);
+      const latestJds =
+        queryClient.getQueryData<JobDescriptionSummary[]>(
+          intakeQueryKeys.jobDescriptions(),
+        ) ?? jds;
       queryClient.removeQueries({
         queryKey: intakeQueryKeys.jobDescription(deletedId),
       });
@@ -308,21 +311,31 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
         queryKey: intakeQueryKeys.jobDescriptions(),
       });
       if (effectiveSelectedId === deletedId) {
-        const nextJd = jds.find((item) => item.id !== deletedId);
+        const nextJd = latestJds.find((item) => item.id !== deletedId);
         onSelectJd(nextJd?.id ?? null);
       }
     },
     onError: (err) => {
-      setDeletingId(null);
       setDeleteError(getApiErrorMessage(err));
     },
   });
 
   const rawTextValue =
     useWatch({ control: textForm.control, name: "rawText" }) ?? "";
+  const deletingId = deleteMutation.isPending
+    ? (deleteMutation.variables ?? null)
+    : null;
 
   const inputTabs = (
-    <Tabs className="w-full" defaultSelectedKey="url">
+    <Tabs
+      className="w-full"
+      defaultSelectedKey="url"
+      onSelectionChange={() => {
+        setUrlError(null);
+        setPdfError(null);
+        setTextError(null);
+      }}
+    >
       <Tabs.ListContainer>
         <Tabs.List aria-label="Job description input methods">
           <Tabs.Tab id="url">
@@ -345,7 +358,7 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
           validationBehavior="aria"
           className="space-y-4"
           onSubmit={urlForm.handleSubmit((values) => {
-            setSubmitError(null);
+            setUrlError(null);
             urlMutation.mutate(values.sourceUrl);
           })}
         >
@@ -362,36 +375,35 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
                 variant="secondary"
                 onBlur={field.onBlur}
                 onChange={(val) => {
-                  setSubmitError(null);
+                  setUrlError(null);
                   field.onChange(val);
                 }}
               >
                 <Label>Job Posting URL</Label>
                 <Input
                   ref={field.ref}
-                  placeholder="https://jobs.ashbyhq.com/... or Greenhouse / Lever / Workday / company careers"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://jobs.ashbyhq.com/… or Greenhouse, Lever, company careers"
                 />
+                <Description>
+                  Works with public career pages (Ashby, Greenhouse, Lever,
+                  Workday, YC). For LinkedIn postings, use Paste Text or Upload
+                  PDF.
+                </Description>
                 {fieldState.error ? (
                   <FieldError>{fieldState.error.message}</FieldError>
                 ) : null}
               </TextField>
             )}
           />
-          <p className="text-xs leading-relaxed text-muted">
-            Works great with Ashby, Lever, Greenhouse, Workday, YC Jobs, and
-            company career pages. LinkedIn links are blocked by LinkedIn &mdash;
-            use <strong>Paste Text</strong> or <strong>Upload PDF</strong> for
-            LinkedIn roles. Submitting fetches the public posting via Firecrawl
-            and extracts role details with Sarvam AI; you can delete saved job
-            descriptions at any time.
-          </p>
 
-          {submitError ? (
+          {urlError ? (
             <Alert status="danger" role="alert">
               <Alert.Indicator />
               <Alert.Content>
                 <Alert.Title>Could not extract job URL</Alert.Title>
-                <Alert.Description>{submitError}</Alert.Description>
+                <Alert.Description>{urlError}</Alert.Description>
               </Alert.Content>
             </Alert>
           ) : null}
@@ -402,12 +414,13 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
               variant="primary"
               size="sm"
               isPending={urlMutation.isPending}
+              className="rounded-lg"
             >
               {({ isPending }) => (
                 <>
-                  {isPending ? <Spinner color="current" size="sm" /> : null}
+                  {isPending ? <InlineSpinner /> : null}
                   {isPending
-                    ? "Submitting URL..."
+                    ? "Fetching posting…"
                     : "Fetch & Extract Job Description"}
                 </>
               )}
@@ -419,13 +432,13 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
       <Tabs.Panel id="pdf" className="pt-4">
         <PdfUploadDropzone
           label="Drop a job description PDF here or click to browse"
-          description="We extract role title, company context, required skills, and responsibilities via Sarvam Document AI."
-          consentLabel="I consent to Caliber AI storing this job description PDF and processing it with Sarvam AI to tailor my mock interview. I can delete it at any time."
+          description="We extract role title, company context, required skills, and responsibilities."
+          consentLabel="I consent to Caliber AI storing this job description PDF and extracting role details for my mock interviews. I can delete it at any time."
           uploadButtonLabel="Upload & Extract JD PDF"
           isUploading={pdfMutation.isPending}
-          errorMessage={submitError}
+          errorMessage={pdfError}
           onUpload={async (file) => {
-            setSubmitError(null);
+            setPdfError(null);
             await pdfMutation.mutateAsync(file);
           }}
         />
@@ -436,7 +449,7 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
           validationBehavior="aria"
           className="space-y-4"
           onSubmit={textForm.handleSubmit((values) => {
-            setSubmitError(null);
+            setTextError(null);
             textMutation.mutate(values.rawText);
           })}
         >
@@ -452,40 +465,40 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
                 variant="secondary"
                 onBlur={field.onBlur}
                 onChange={(val) => {
-                  setSubmitError(null);
+                  setTextError(null);
                   field.onChange(val);
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
                   <Label>Job Description Text</Label>
-                  <span className="text-xs text-muted">
+                  <span className="font-mono text-xs tabular-nums text-muted">
                     {rawTextValue.trim().length.toLocaleString()} /{" "}
-                    {MAX_JD_TEXT_CHARS.toLocaleString()} chars
+                    {MAX_JD_TEXT_CHARS.toLocaleString()}
                   </span>
                 </div>
                 <TextArea
                   ref={field.ref}
-                  rows={7}
+                  rows={6}
                   fullWidth
-                  placeholder="Paste the full job title, responsibilities, required skills, and tech stack..."
+                  placeholder="Paste the full role title, responsibilities, required skills, and tech stack…"
                 />
+                <Description>
+                  Saved to your account to tailor interview topics. You can
+                  delete it at any time.
+                </Description>
                 {fieldState.error ? (
                   <FieldError>{fieldState.error.message}</FieldError>
                 ) : null}
               </TextField>
             )}
           />
-          <p className="text-xs leading-relaxed text-muted">
-            Pasted text is stored in your account and processed by Sarvam AI to
-            tailor your interview topics. You can delete it at any time.
-          </p>
 
-          {submitError ? (
+          {textError ? (
             <Alert status="danger" role="alert">
               <Alert.Indicator />
               <Alert.Content>
                 <Alert.Title>Could not submit job description</Alert.Title>
-                <Alert.Description>{submitError}</Alert.Description>
+                <Alert.Description>{textError}</Alert.Description>
               </Alert.Content>
             </Alert>
           ) : null}
@@ -496,11 +509,12 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
               variant="primary"
               size="sm"
               isPending={textMutation.isPending}
+              className="rounded-lg"
             >
               {({ isPending }) => (
                 <>
-                  {isPending ? <Spinner color="current" size="sm" /> : null}
-                  {isPending ? "Submitting text..." : "Extract Job Description"}
+                  {isPending ? <InlineSpinner /> : null}
+                  {isPending ? "Extracting…" : "Extract Job Description"}
                 </>
               )}
             </Button>
@@ -512,17 +526,17 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
 
   return (
     <IntakeSectionShell
-      title={<>Step 2 &mdash; Target Job Description</>}
-      description="Paste a public job posting URL, upload a JD PDF, or paste the role description directly"
+      title="Target Job Description"
+      description="Fetch a public job posting URL, upload a PDF, or paste the role description."
       inputSlot={inputTabs}
-      listHeading="Your Job Descriptions"
-      emptyMessage="No job descriptions added yet. Paste a job URL, upload a PDF, paste text, or pick a Demo Preset above."
+      listHeading="Saved job descriptions"
+      emptyMessage="No job descriptions added yet. Paste a job URL, upload a PDF, paste text, or load a sample role above."
       itemKind="job description"
       items={jds}
       isListPending={jdsListQuery.isPending}
-      isListFetching={jdsListQuery.isFetching}
       isListError={jdsListQuery.isError}
       listError={jdsListQuery.error}
+      onRetryList={() => void jdsListQuery.refetch()}
       selectedId={effectiveSelectedId}
       onSelect={onSelectJd}
       getItemLabel={getJdLabel}
@@ -531,11 +545,11 @@ export function JdSection({ selectedJdId, onSelectJd }: JdSectionProps) {
       isDeletePending={deleteMutation.isPending}
       deleteError={deleteError}
       onDelete={(id) => deleteMutation.mutate(id)}
-      previewHeading="Selected Job Description Preview"
+      previewHeading="Selected role summary"
       detail={detailQuery}
       queuedTitle="Job description queued for extraction"
-      processingTitle="Extracting structured job description..."
-      processingDescription="We are extracting the role title, responsibilities, and required skills. This usually takes 3–15 seconds."
+      processingTitle="Extracting structured role requirements…"
+      processingDescription="Identifying role title, responsibilities, and required skills. This usually takes 3–15 seconds."
       failedTitle="Job description extraction failed"
       failedFallback="We could not extract this job description. Please paste the text or upload a PDF."
       renderReadyPreview={(detail) =>

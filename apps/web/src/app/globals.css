@@ -1,22 +1,174 @@
-@import "tailwindcss";
 @import "@heroui/styles";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, monospace;
+
+  /* Soundbooth charcoal tokens for acoustic/voice-room artifacts */
+  --color-studio: #131718;
+  --color-studio-elevated: #1c2224;
+  --color-studio-border: #2a3235;
+  --color-studio-foreground: #f2f1ec;
+  --color-studio-muted: #9aa5a8;
+  --color-studio-signal: #34d399;
+  --color-studio-amber: #f59e0b;
 }
 
-:root {
-  /* Ensure muted body/helper text clears WCAG 2.2 AA (>= 4.5:1) on light surfaces */
-  --muted: oklch(0.45 0.01 264);
-}
+@layer base {
+  /*
+   * Caliber AI — "Acoustic Studio Light" theme.
+   * Overrides HeroUI v3 light-theme semantic variables inside @layer base so
+   * cascade order stays predictable and every HeroUI primitive inherits the palette.
+   */
+  :root,
+  .light,
+  .default,
+  [data-theme="light"],
+  [data-theme="default"] {
+    color-scheme: light;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --muted: oklch(0.73 0.01 264);
+    /* Core surfaces — warm architectural stone & dossier paper */
+    --background: oklch(0.968 0.006 85);
+    --foreground: oklch(0.185 0.008 240);
+
+    --surface: oklch(1 0 0);
+    --surface-foreground: var(--foreground);
+    --surface-secondary: oklch(0.942 0.008 85);
+    --surface-secondary-foreground: var(--foreground);
+    --surface-tertiary: oklch(0.916 0.009 85);
+    --surface-tertiary-foreground: var(--foreground);
+
+    --overlay: oklch(1 0 0);
+    --overlay-foreground: var(--foreground);
+
+    /* WCAG AA (>= 6.5:1) muted ink on both stone background and white surfaces */
+    --muted: oklch(0.45 0.012 245);
+
+    /* Neutral controls & borders */
+    --default: oklch(0.925 0.008 85);
+    --default-foreground: var(--foreground);
+    --border: oklch(0.875 0.008 85);
+    --separator: oklch(0.9 0.007 85);
+
+    /* Studio Pine primary accent (>7:1 contrast with snow foreground) */
+    --accent: oklch(0.42 0.082 162);
+    --accent-foreground: oklch(0.99 0.004 85);
+    --focus: var(--accent);
+
+    /* Semantic signals */
+    --success: oklch(0.5 0.115 156);
+    --success-foreground: oklch(0.99 0.004 85);
+    --warning: oklch(0.56 0.145 55);
+    --warning-foreground: oklch(0.99 0.004 85);
+    --danger: oklch(0.55 0.2 25);
+    --danger-foreground: oklch(0.99 0.004 85);
+
+    /* Crisp form fields & checkboxes */
+    --field-background: oklch(1 0 0);
+    --field-foreground: var(--foreground);
+    --field-placeholder: oklch(0.52 0.01 245);
+    --field-border: oklch(0.835 0.009 85);
+    --field-border-width: 1px;
+    --field-shadow: 0 1px 2px 0 rgba(20, 23, 26, 0.04);
+
+    /* Architectural hairline elevation (no competing drop shadow + border) */
+    --surface-shadow: 0 0 0 1px oklch(0.885 0.008 85);
+    --overlay-shadow: 0 2px 8px 0 rgba(20, 23, 26, 0.06),
+      0 14px 28px 0 rgba(20, 23, 26, 0.09);
+
+    /* Tighter, intentional precision radii */
+    --radius: 0.5rem;
+    --field-radius: 0.5rem;
+
+    /* Soft semantic surfaces recalculated for warm stone */
+    --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+    --accent-soft-foreground: oklch(0.34 0.075 162);
+    --accent-soft-hover: color-mix(in oklab, var(--accent) 18%, transparent);
+
+    --success-soft: color-mix(in oklab, var(--success) 13%, transparent);
+    --success-soft-foreground: oklch(0.35 0.09 156);
+
+    --warning-soft: color-mix(in oklab, var(--warning) 14%, transparent);
+    --warning-soft-foreground: oklch(0.42 0.115 52);
+
+    --danger-soft: color-mix(in oklab, var(--danger) 13%, transparent);
+    --danger-soft-foreground: oklch(0.44 0.16 25);
+
+    /* Motion timing */
+    --ease-out-studio: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  /* Prevent sticky header from obscuring focused or anchored elements (WCAG 2.4.11) */
+  :focus,
+  :target,
+  [id] {
+    scroll-margin-top: 5.5rem;
+  }
+
+  /* Crisp selection styling */
+  ::selection {
+    background-color: color-mix(in oklab, var(--accent) 18%, transparent);
+    color: var(--foreground);
+  }
+
+  button,
+  a,
+  [role="button"],
+  [role="radio"],
+  [role="tab"] {
+    touch-action: manipulation;
   }
 }
 
-body {
-  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+/* Tactile press feedback for interactive controls outside HeroUI Button */
+.studio-interactive {
+  transition:
+    background-color 150ms var(--ease-out-studio),
+    border-color 150ms var(--ease-out-studio),
+    color 150ms var(--ease-out-studio),
+    transform 120ms var(--ease-out-studio);
+}
+
+.studio-interactive:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@keyframes studio-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-studio-enter {
+  animation: studio-enter 180ms var(--ease-out-studio) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-studio-enter {
+    animation: none !important;
+  }
+
+  .skeleton--shimmer::before,
+  .skeleton--shimmer::after,
+  .skeleton--pulse {
+    animation: none !important;
+  }
+
+  .studio-interactive {
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .studio-interactive:active:not(:disabled) {
+    transform: none;
+  }
 }

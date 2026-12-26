@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import { StatusChip } from "@/components/intake/status-chip";
 import { getApiErrorMessage } from "@/lib/api-client";
 import {
@@ -12,7 +13,7 @@ import {
   listResumes,
   resolveEffectiveSelectionId,
 } from "@/lib/intake-api";
-import { Alert, Button, Card, Spinner } from "@heroui/react";
+import { Alert, Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useRef, useState } from "react";
@@ -20,7 +21,11 @@ import { DemoPresetBar } from "./demo-preset-bar";
 import { JdSection } from "./jd-section";
 import { ResumeSection } from "./resume-section";
 
-const DURATION_OPTIONS = [15, 20, 30] as const;
+const DURATION_OPTIONS = [
+  { minutes: 15, hint: "3 topics" },
+  { minutes: 20, hint: "3–4 topics" },
+  { minutes: 30, hint: "4–5 topics" },
+] as const;
 
 export function InterviewSetupClient() {
   const router = useRouter();
@@ -32,7 +37,6 @@ export function InterviewSetupClient() {
   const [targetDurationMin, setTargetDurationMin] = useState<number>(15);
   const [generateError, setGenerateError] = useState<string | null>(null);
 
-  // Shares cache with ResumeSection & JdSection (zero duplicate network requests).
   const resumesQuery = useQuery({
     queryKey: intakeQueryKeys.resumes(),
     queryFn: ({ signal }) => listResumes(signal),
@@ -47,15 +51,12 @@ export function InterviewSetupClient() {
   const resumes = resumesQuery.data ?? [];
   const jds = jdsQuery.data ?? [];
 
-  // Shared selection rule: never fall back to items[0] when an explicit ID was chosen.
   const effectiveResumeId = resolveEffectiveSelectionId(
     selectedResumeId,
     resumes,
   );
   const effectiveJdId = resolveEffectiveSelectionId(selectedJdId, jds);
 
-  // Subscribe to the active detail queries (shared with ResumeSection / JdSection) so Step 3
-  // always sees the exact freshly-uploaded status even before the list query refreshes.
   const resumeDetailQuery = useQuery({
     queryKey: effectiveResumeId
       ? intakeQueryKeys.resume(effectiveResumeId)
@@ -124,17 +125,13 @@ export function InterviewSetupClient() {
     }
     if (nextIndex !== null) {
       event.preventDefault();
-      setTargetDurationMin(DURATION_OPTIONS[nextIndex]);
+      setTargetDurationMin(DURATION_OPTIONS[nextIndex].minutes);
       radioRefs.current[nextIndex]?.focus();
     }
   };
 
   return (
-    <section aria-labelledby="setup-steps-heading" className="space-y-6">
-      <h2 id="setup-steps-heading" className="sr-only">
-        Interview Setup Steps
-      </h2>
-
+    <div className="space-y-8">
       <DemoPresetBar
         onApplied={(result) => {
           setGenerateError(null);
@@ -143,44 +140,55 @@ export function InterviewSetupClient() {
         }}
       />
 
-      <ResumeSection
-        selectedResumeId={selectedResumeId}
-        onSelectResume={(id) => {
-          setGenerateError(null);
-          setSelectedResumeId(id);
-        }}
-      />
+      <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
+        <div className="space-y-10 lg:col-span-7">
+          <ResumeSection
+            selectedResumeId={selectedResumeId}
+            onSelectResume={(id) => {
+              setGenerateError(null);
+              setSelectedResumeId(id);
+            }}
+          />
 
-      <JdSection
-        selectedJdId={selectedJdId}
-        onSelectJd={(id) => {
-          setGenerateError(null);
-          setSelectedJdId(id);
-        }}
-      />
+          <div className="border-t border-separator pt-10">
+            <JdSection
+              selectedJdId={selectedJdId}
+              onSelectJd={(id) => {
+                setGenerateError(null);
+                setSelectedJdId(id);
+              }}
+            />
+          </div>
+        </div>
 
-      <Card>
-        <Card.Header>
-          <Card.Title>Step 3 &mdash; Prepare Your Mock Interview</Card.Title>
-          <Card.Description>
-            Choose your target interview duration and let Caliber AI tailor your
-            voice interviewer to your resume and target role
-          </Card.Description>
-        </Card.Header>
+        <aside
+          aria-labelledby="session-summary-heading"
+          className="space-y-6 border-t border-separator pt-8 lg:sticky lg:top-24 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0"
+        >
+          <div>
+            <h2
+              id="session-summary-heading"
+              className="text-lg font-semibold tracking-tight text-foreground"
+            >
+              Session Summary
+            </h2>
+            <p className="mt-0.5 text-sm text-muted">
+              Confirm your inputs and round length to generate the brief.
+            </p>
+          </div>
 
-        <Card.Content className="space-y-5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-separator bg-surface-secondary/50 px-3.5 py-2.5">
+          <div className="divide-y divide-separator border-y border-separator">
+            <div className="flex items-center justify-between gap-3 py-4">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-muted">Selected Resume</p>
+                <p className="text-xs font-medium text-muted">Resume</p>
                 <p className="mt-0.5 truncate text-sm font-medium text-foreground">
                   {effectiveResume
                     ? (effectiveResume.candidate_name ??
                       effectiveResume.original_filename ??
                       "Uploaded Resume")
                     : effectiveResumeId
-                      ? "Loading selected resume..."
-                      : "None selected"}
+                      ? "Loading resume…"
+                      : "Not selected yet"}
                 </p>
               </div>
               {effectiveResume ? (
@@ -188,11 +196,9 @@ export function InterviewSetupClient() {
               ) : null}
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-separator bg-surface-secondary/50 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3 py-4">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-muted">
-                  Selected Job Description
-                </p>
+                <p className="text-xs font-medium text-muted">Target Role</p>
                 <p className="mt-0.5 truncate text-sm font-medium text-foreground">
                   {effectiveJd
                     ? ([effectiveJd.role_title, effectiveJd.company_name]
@@ -201,89 +207,101 @@ export function InterviewSetupClient() {
                       effectiveJd.original_filename ||
                       "Job Description")
                     : effectiveJdId
-                      ? "Loading selected job description..."
-                      : "None selected"}
+                      ? "Loading role…"
+                      : "Not selected yet"}
                 </p>
               </div>
               {effectiveJd ? (
                 <StatusChip status={effectiveJd.status} size="sm" />
               ) : null}
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted">
-              Target Interview Duration
-            </p>
-            <div
-              role="radiogroup"
-              aria-label="Target interview duration"
-              className="flex flex-wrap gap-2"
-            >
-              {DURATION_OPTIONS.map((minutes, index) => {
-                const isActive = targetDurationMin === minutes;
-                return (
-                  <button
-                    key={minutes}
-                    ref={(el) => {
-                      radioRefs.current[index] = el;
-                    }}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={() => setTargetDurationMin(minutes)}
-                    onKeyDown={(e) => handleDurationKeyDown(e, index)}
-                    className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      isActive
-                        ? "border-accent bg-accent text-accent-foreground"
-                        : "border-separator bg-surface text-foreground hover:bg-surface-secondary"
-                    }`}
-                  >
-                    {minutes} min
-                  </button>
-                );
-              })}
+            <div className="space-y-3 py-4">
+              <p className="text-xs font-medium text-muted">Round Duration</p>
+              <div
+                role="radiogroup"
+                aria-label="Target interview duration"
+                className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-surface"
+              >
+                {DURATION_OPTIONS.map((option, index) => {
+                  const isActive = targetDurationMin === option.minutes;
+                  return (
+                    <button
+                      key={option.minutes}
+                      ref={(el) => {
+                        radioRefs.current[index] = el;
+                      }}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      tabIndex={isActive ? 0 : -1}
+                      onClick={() => setTargetDurationMin(option.minutes)}
+                      onKeyDown={(e) => handleDurationKeyDown(e, index)}
+                      className={`studio-interactive flex flex-col items-start px-3 py-2.5 text-left focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
+                        isActive
+                          ? "bg-accent text-accent-foreground"
+                          : "bg-surface text-foreground hover:bg-surface-secondary/70"
+                      }`}
+                    >
+                      <span className="font-mono text-sm font-semibold tabular-nums">
+                        {option.minutes} min
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[11px] leading-tight ${
+                          isActive
+                            ? "text-accent-foreground/85"
+                            : "text-muted"
+                        }`}
+                      >
+                        {option.hint}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {generateError ? (
-            <Alert status="danger" role="alert">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Title>Could not start plan generation</Alert.Title>
-                <Alert.Description>{generateError}</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          ) : null}
-        </Card.Content>
+          <div className="space-y-3">
+            {generateError ? (
+              <Alert status="danger" role="alert">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Title>Could not start plan generation</Alert.Title>
+                  <Alert.Description>{generateError}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : null}
 
-        <Card.Footer className="flex-wrap items-center justify-between gap-3 border-t border-separator pt-4">
-          <p className="text-xs text-muted">
-            {canGenerate
-              ? "Both your resume and job description are ready."
-              : "Select or finish extracting both a Resume and a Job Description to continue."}
-          </p>
-          <Button
-            variant="primary"
-            isDisabled={!canGenerate || createInterviewMutation.isPending}
-            isPending={createInterviewMutation.isPending}
-            onPress={() => {
-              setGenerateError(null);
-              createInterviewMutation.mutate();
-            }}
-          >
-            {({ isPending }) => (
-              <>
-                {isPending ? <Spinner color="current" size="sm" /> : null}
-                {isPending
-                  ? "Preparing interview..."
-                  : "Prepare Interview"}
-              </>
-            )}
-          </Button>
-        </Card.Footer>
-      </Card>
-    </section>
+            <Button
+              variant="primary"
+              fullWidth
+              isDisabled={!canGenerate || createInterviewMutation.isPending}
+              isPending={createInterviewMutation.isPending}
+              onPress={() => {
+                setGenerateError(null);
+                createInterviewMutation.mutate();
+              }}
+              className="rounded-lg"
+            >
+              {({ isPending }) => (
+                <>
+                  {isPending ? <InlineSpinner /> : null}
+                  {isPending
+                    ? "Building interview plan…"
+                    : "Generate Interview Plan"}
+                </>
+              )}
+            </Button>
+
+            <p className="text-xs leading-relaxed text-muted">
+              {canGenerate
+                ? "Both documents are ready. We will assemble a time-boxed topic agenda tailored to your background."
+                : "Select or finish extracting both a resume and a job description to generate your plan."}
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
   );
 }

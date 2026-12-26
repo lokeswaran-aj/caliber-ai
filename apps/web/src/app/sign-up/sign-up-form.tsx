@@ -1,5 +1,7 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
+import { clearCachedAuthToken } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import {
   Alert,
@@ -9,13 +11,12 @@ import {
   Form,
   Input,
   Label,
-  Spinner,
   TextField,
 } from "@heroui/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -37,7 +38,8 @@ type SignUpValues = z.infer<typeof signUpSchema>;
 export function SignUpForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [isRedirecting, setIsRedirecting] = useState(false);
+  const [isRedirecting, startTransition] = useTransition();
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     control,
@@ -63,10 +65,12 @@ export function SignUpForm() {
         return;
       }
 
+      clearCachedAuthToken();
       queryClient.clear();
-      setIsRedirecting(true);
-      router.push("/dashboard");
-      router.refresh();
+      startTransition(() => {
+        router.push("/dashboard");
+        router.refresh();
+      });
     } catch {
       setError("root", {
         message: "Unable to reach the authentication server. Try again.",
@@ -108,7 +112,7 @@ export function SignUpForm() {
             <Input
               ref={field.ref}
               autoComplete="name"
-              placeholder="Ada Lovelace"
+              placeholder="Alex Rivera"
             />
             {fieldState.error ? (
               <FieldError>{fieldState.error.message}</FieldError>
@@ -135,6 +139,7 @@ export function SignUpForm() {
             <Input
               ref={field.ref}
               autoComplete="email"
+              spellCheck={false}
               placeholder="you@company.com"
             />
             {fieldState.error ? (
@@ -152,18 +157,29 @@ export function SignUpForm() {
             isRequired
             isInvalid={fieldState.invalid}
             name={field.name}
-            type="password"
+            type={showPassword ? "text" : "password"}
             value={field.value}
             variant="secondary"
             onBlur={field.onBlur}
             onChange={field.onChange}
           >
             <Label>Password</Label>
-            <Input
-              ref={field.ref}
-              autoComplete="new-password"
-              placeholder="Create a password"
-            />
+            <div className="relative">
+              <Input
+                ref={field.ref}
+                autoComplete="new-password"
+                placeholder="Create a password"
+                className="w-full pr-14"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute inset-y-1 right-1.5 inline-flex items-center rounded-md px-2 text-xs font-medium text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
             <Description>
               Minimum {MIN_PASSWORD_LENGTH} characters.
             </Description>
@@ -174,11 +190,16 @@ export function SignUpForm() {
         )}
       />
 
-      <Button type="submit" fullWidth isPending={isPending} className="mt-1">
+      <Button
+        type="submit"
+        fullWidth
+        isPending={isPending}
+        className="mt-1 rounded-lg"
+      >
         {({ isPending: pending }) => (
           <>
-            {pending ? <Spinner color="current" size="sm" /> : null}
-            {pending ? "Creating account..." : "Create account"}
+            {pending ? <InlineSpinner /> : null}
+            {pending ? "Creating account…" : "Create account"}
           </>
         )}
       </Button>

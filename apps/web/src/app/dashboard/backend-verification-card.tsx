@@ -24,14 +24,13 @@ export function BackendVerificationCard() {
     <Alert status="danger" role="alert">
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>Workspace connection issue</Alert.Title>
+        <Alert.Title>Caliber can’t reach your workspace</Alert.Title>
         <Alert.Description>{getApiErrorMessage(error)}</Alert.Description>
         <div className="mt-2.5">
           <Button
             size="sm"
             variant="secondary"
             isPending={isFetching}
-            className="rounded-lg"
             onPress={() => void refetch()}
           >
             {({ isPending }) => (

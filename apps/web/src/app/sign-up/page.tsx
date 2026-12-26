@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { SignUpForm } from "./sign-up-form";
 
 export const metadata: Metadata = {
-  title: "Create account — Caliber AI",
+  title: "Create account | Caliber AI",
 };
 
 export default async function SignUpPage() {
@@ -15,8 +15,8 @@ export default async function SignUpPage() {
 
   return (
     <AuthShell
-      title="Create your Caliber AI account"
-      description="Sign up with your email and password to start preparing."
+      title="Create your account"
+      description="Then add a resume and a job, and plan your first round."
       footerPrompt="Already have an account?"
       footerLinkLabel="Sign in"
       footerLinkHref="/sign-in"

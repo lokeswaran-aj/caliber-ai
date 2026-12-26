@@ -8,6 +8,8 @@ export interface ConfirmDeleteButtonProps {
   itemKind: string;
   isPending?: boolean;
   isDisabled?: boolean;
+  /** Use `on-colour` when the button sits on a coloured panel. */
+  tone?: "default" | "on-colour";
   onConfirm: () => void;
 }
 
@@ -19,6 +21,7 @@ export function ConfirmDeleteButton({
   itemKind,
   isPending = false,
   isDisabled = false,
+  tone = "default",
   onConfirm,
 }: ConfirmDeleteButtonProps) {
   return (
@@ -29,7 +32,11 @@ export function ConfirmDeleteButton({
         aria-label={`Delete ${itemName}`}
         isPending={isPending}
         isDisabled={isDisabled}
-        className="text-muted hover:text-danger"
+        className={
+          tone === "on-colour"
+            ? "text-foreground hover:bg-background/50"
+            : "text-muted hover:text-danger"
+        }
       >
         {({ isPending: pending }) =>
           pending ? (
@@ -54,22 +61,22 @@ export function ConfirmDeleteButton({
               </AlertDialog.Heading>
             </AlertDialog.Header>
             <AlertDialog.Body>
-              <p className="text-sm leading-relaxed text-muted">
+              <p className="text-muted">
                 This will permanently delete{" "}
                 <strong className="font-semibold text-foreground">
                   {itemName}
                 </strong>
-                . This action cannot be undone.
+                . You can’t undo this.
               </p>
             </AlertDialog.Body>
             <AlertDialog.Footer>
-              <Button slot="close" variant="tertiary" className="rounded-lg">
+              <Button slot="close" variant="tertiary">
                 Cancel
               </Button>
               <Button
                 slot="close"
                 variant="danger"
-                className="rounded-lg"
+               
                 onPress={onConfirm}
               >
                 Delete {itemKind}

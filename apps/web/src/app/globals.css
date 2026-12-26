@@ -1,27 +1,26 @@
 @import "@heroui/styles";
 
 @theme inline {
-  --font-sans: var(--font-jakarta), system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
-    Monaco, Consolas, monospace;
+  --font-sans: var(--font-special-gothic), "Helvetica Neue", Arial, sans-serif;
+  --font-dashboard: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-  /* Soundbooth charcoal tokens for acoustic/voice-room artifacts */
-  --color-studio: #131718;
-  --color-studio-elevated: #1c2224;
-  --color-studio-border: #2a3235;
-  --color-studio-foreground: #f2f1ec;
-  --color-studio-muted: #9aa5a8;
-  --color-studio-signal: #34d399;
-  --color-studio-amber: #f59e0b;
+  /* The set: a tomato chair on a sky sweep. Tomato is reserved for the chair. */
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+  --color-tomato: var(--tomato);
+
+  /* Where a question comes from. Each topic block takes one of these. */
+  --color-from-resume: var(--from-resume);
+  --color-from-resume-ink: var(--from-resume-ink);
+  --color-from-role: var(--from-role);
+  --color-from-role-ink: var(--from-role-ink);
+  --color-from-memory: var(--from-memory);
+  --color-from-memory-ink: var(--from-memory-ink);
 }
 
 @layer base {
-  /*
-   * Caliber AI — "Acoustic Studio Light" theme.
-   * Overrides HeroUI v3 light-theme semantic variables inside @layer base so
-   * cascade order stays predictable and every HeroUI primitive inherits the palette.
-   */
+  /* HeroUI v3 semantic variables, so every primitive inherits the palette. */
   :root,
   .light,
   .default,
@@ -29,92 +28,106 @@
   [data-theme="default"] {
     color-scheme: light;
 
-    /* Core surfaces — warm architectural stone & dossier paper */
-    --background: oklch(0.968 0.006 85);
-    --foreground: oklch(0.185 0.008 240);
+    --ink: oklch(0.24 0.062 262);
+    --sky: oklch(0.83 0.082 232);
+    --sky-soft: oklch(0.955 0.022 232);
+    --tomato: oklch(0.655 0.218 33);
+
+    --from-resume: oklch(0.885 0.158 94);
+    --from-resume-ink: var(--ink);
+    --from-role: oklch(0.42 0.142 258);
+    --from-role-ink: oklch(0.99 0.005 240);
+    --from-memory: oklch(0.83 0.098 2);
+    --from-memory-ink: var(--ink);
+
+    --background: oklch(1 0 0);
+    --foreground: var(--ink);
 
     --surface: oklch(1 0 0);
     --surface-foreground: var(--foreground);
-    --surface-secondary: oklch(0.942 0.008 85);
+    --surface-secondary: oklch(0.97 0.002 250);
     --surface-secondary-foreground: var(--foreground);
-    --surface-tertiary: oklch(0.916 0.009 85);
+    --surface-tertiary: oklch(0.94 0.003 250);
     --surface-tertiary-foreground: var(--foreground);
 
     --overlay: oklch(1 0 0);
     --overlay-foreground: var(--foreground);
 
-    /* WCAG AA (>= 6.5:1) muted ink on both stone background and white surfaces */
-    --muted: oklch(0.45 0.012 245);
+    --muted: oklch(0.47 0.032 258);
 
-    /* Neutral controls & borders */
-    --default: oklch(0.925 0.008 85);
+    --default: oklch(0.955 0.003 250);
     --default-foreground: var(--foreground);
-    --border: oklch(0.875 0.008 85);
-    --separator: oklch(0.9 0.007 85);
+    --border: oklch(0.89 0.005 250);
+    --separator: oklch(0.915 0.004 250);
 
-    /* Studio Pine primary accent (>7:1 contrast with snow foreground) */
-    --accent: oklch(0.42 0.082 162);
-    --accent-foreground: oklch(0.99 0.004 85);
-    --focus: var(--accent);
+    --accent: var(--ink);
+    --accent-foreground: oklch(0.99 0.005 240);
+    --focus: oklch(0.52 0.19 258);
+    --segment: oklch(1 0 0);
+    --segment-foreground: var(--foreground);
 
-    /* Semantic signals */
     --success: oklch(0.5 0.115 156);
-    --success-foreground: oklch(0.99 0.004 85);
-    --warning: oklch(0.56 0.145 55);
-    --warning-foreground: oklch(0.99 0.004 85);
-    --danger: oklch(0.55 0.2 25);
-    --danger-foreground: oklch(0.99 0.004 85);
+    --success-foreground: oklch(0.99 0 0);
+    --warning: oklch(0.56 0.13 65);
+    --warning-foreground: oklch(0.99 0 0);
+    --danger: oklch(0.5 0.195 18);
+    --danger-foreground: oklch(0.99 0 0);
 
-    /* Crisp form fields & checkboxes */
     --field-background: oklch(1 0 0);
     --field-foreground: var(--foreground);
-    --field-placeholder: oklch(0.52 0.01 245);
-    --field-border: oklch(0.835 0.009 85);
+    --field-placeholder: oklch(0.53 0.035 255);
+    --field-border: oklch(0.66 0.04 250);
     --field-border-width: 1px;
-    --field-shadow: 0 1px 2px 0 rgba(20, 23, 26, 0.04);
+    --field-shadow: 0 0 #0000;
 
-    /* Architectural hairline elevation (no competing drop shadow + border) */
-    --surface-shadow: 0 0 0 1px oklch(0.885 0.008 85);
-    --overlay-shadow: 0 2px 8px 0 rgba(20, 23, 26, 0.06),
-      0 14px 28px 0 rgba(20, 23, 26, 0.09);
+    --surface-shadow: 0 0 0 1px var(--border);
+    --overlay-shadow: 0 2px 6px oklch(0.24 0.062 262 / 0.08),
+      0 18px 40px oklch(0.24 0.062 262 / 0.16);
+    --backdrop: oklch(0.24 0.062 262 / 0.45);
 
-    /* Tighter, intentional precision radii */
     --radius: 0.5rem;
-    --field-radius: 0.5rem;
+    --field-radius: 0.625rem;
 
-    /* Soft semantic surfaces recalculated for warm stone */
-    --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
-    --accent-soft-foreground: oklch(0.34 0.075 162);
-    --accent-soft-hover: color-mix(in oklab, var(--accent) 18%, transparent);
+    --accent-soft: var(--surface-secondary);
+    --accent-soft-foreground: var(--ink);
+    --accent-soft-hover: var(--surface-tertiary);
+    --success-soft: oklch(0.95 0.04 156);
+    --success-soft-foreground: oklch(0.38 0.09 156);
+    --warning-soft: oklch(0.955 0.05 90);
+    --warning-soft-foreground: oklch(0.42 0.095 65);
+    --danger-soft: oklch(0.955 0.025 15);
+    --danger-soft-foreground: oklch(0.44 0.17 18);
 
-    --success-soft: color-mix(in oklab, var(--success) 13%, transparent);
-    --success-soft-foreground: oklch(0.35 0.09 156);
-
-    --warning-soft: color-mix(in oklab, var(--warning) 14%, transparent);
-    --warning-soft-foreground: oklch(0.42 0.115 52);
-
-    --danger-soft: color-mix(in oklab, var(--danger) 13%, transparent);
-    --danger-soft-foreground: oklch(0.44 0.16 25);
-
-    /* Motion timing */
-    --ease-out-studio: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
   }
 
-  /* Prevent sticky header from obscuring focused or anchored elements (WCAG 2.4.11) */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    accent-color: var(--ink);
+    caret-color: var(--tomato);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  /* Keep the sticky header off focused and anchored elements (WCAG 2.4.11). */
   :focus,
   :target,
   [id] {
     scroll-margin-top: 5.5rem;
   }
 
-  /* Crisp selection styling */
   ::selection {
-    background-color: color-mix(in oklab, var(--accent) 18%, transparent);
-    color: var(--foreground);
+    background-color: var(--from-resume);
+    color: var(--ink);
   }
 
   button,
   a,
+  summary,
   [role="button"],
   [role="radio"],
   [role="tab"] {
@@ -122,53 +135,166 @@
   }
 }
 
-/* Tactile press feedback for interactive controls outside HeroUI Button */
-.studio-interactive {
+@layer components {
+  /* Comfortable touch targets without inflating the pointer layout. */
+  @media (pointer: coarse) {
+    .button,
+    .tabs__tab {
+      min-height: 2.75rem;
+    }
+  }
+
+  .tabs__list-container {
+    background-color: var(--surface-secondary);
+  }
+
+  .description,
+  .field-error {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .alert {
+    border-radius: 0.875rem;
+  }
+
+  .alert--danger {
+    background-color: var(--danger-soft);
+    box-shadow: none;
+  }
+
+  .alert--warning {
+    background-color: var(--warning-soft);
+    box-shadow: none;
+  }
+
+  .alert--accent {
+    background-color: var(--surface-secondary);
+    box-shadow: none;
+  }
+
+  .alert__description {
+    color: var(--foreground);
+  }
+}
+
+/* Normal dashboard UI font and crisp shadcn-style radii for signed-in pages. */
+.dashboard-font {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
+}
+
+.dashboard-font .button {
+  border-radius: 0.5rem;
+}
+
+.dashboard-font .tabs__list-container {
+  border-radius: 0.5rem;
+}
+
+.dashboard-font .tabs__indicator {
+  border-radius: 0.375rem;
+}
+
+/* One family, two widths: semi-expanded for headings, normal for text. */
+@utility type-display {
+  font-stretch: 112%;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+@utility type-heading {
+  font-stretch: 108%;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+@utility keyboard-focus {
+  outline: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+@utility text-link {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+  transition: text-decoration-color 150ms ease;
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+}
+
+/* Press feedback for controls that are not HeroUI Buttons. */
+@utility pressable {
   transition:
-    background-color 150ms var(--ease-out-studio),
-    border-color 150ms var(--ease-out-studio),
-    color 150ms var(--ease-out-studio),
-    transform 120ms var(--ease-out-studio);
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease,
+    transform 140ms var(--ease-out-strong);
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
 }
 
-.studio-interactive:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-@keyframes studio-enter {
+/* A question coming out from under cover. */
+@keyframes uncover {
   from {
     opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+    transform: translateY(6px);
   }
 }
 
-.animate-studio-enter {
-  animation: studio-enter 180ms var(--ease-out-studio) both;
+@utility animate-uncover {
+  animation: uncover 220ms var(--ease-out-strong) both;
+}
+
+/* Landing only: the round lays itself out as it scrolls into view. */
+@keyframes lay-out {
+  from {
+    transform: scaleX(0.86);
+    opacity: 0.35;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lay-out > * {
+      transform-origin: left center;
+      animation: lay-out linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90%;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-studio-enter {
-    animation: none !important;
+  @keyframes uncover {
+    from {
+      opacity: 0;
+    }
+  }
+
+  .pressable:active:not(:disabled) {
+    transform: none;
   }
 
   .skeleton--shimmer::before,
   .skeleton--shimmer::after,
   .skeleton--pulse {
     animation: none !important;
-  }
-
-  .studio-interactive {
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .studio-interactive:active:not(:disabled) {
-    transform: none;
   }
 }

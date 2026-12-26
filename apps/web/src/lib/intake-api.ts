@@ -12,7 +12,7 @@ export const RECORDING_CONSENT_VERSION = "v1";
 export const LIST_POLL_INTERVAL_MS = 2_000;
 
 export const LINKEDIN_URL_ERROR_MESSAGE =
-  "LinkedIn job links can't be extracted automatically — please copy-paste the job description text or upload a PDF instead.";
+  "Caliber can’t read LinkedIn links. Paste the job description as text, or upload it as a PDF.";
 
 export type DocumentStatus = "queued" | "processing" | "ready" | "failed";
 export type InterviewStatus =

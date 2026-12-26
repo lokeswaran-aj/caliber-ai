@@ -1,5 +1,6 @@
 "use client";
 
+import { DisclosureIcon } from "@/components/disclosure-icon";
 import { InlineSpinner } from "@/components/inline-spinner";
 import { ConfirmDeleteButton } from "@/components/intake/confirm-delete-button";
 import { StatusChip } from "@/components/intake/status-chip";
@@ -29,11 +30,10 @@ export interface IntakeSectionShellProps<
   TItem extends IntakeListItem,
   TDetail extends IntakeListItem,
 > {
-  title: ReactNode;
-  description: string;
+  title?: string;
+  description?: string;
   inputSlot: ReactNode;
-  listHeading: string;
-  emptyMessage: string;
+  savedLabel: string;
   itemKind: string;
   items: TItem[];
   isListPending: boolean;
@@ -59,8 +59,8 @@ export interface IntakeSectionShellProps<
 }
 
 /**
- * Shared intake panel with hairline-divided input, saved-document selection,
- * confirmed deletion, and live extraction preview.
+ * Shared intake panel. Keeps the upload/paste input always visible so users
+ * immediately see how to add a resume or job posting, with saved items below.
  */
 export function IntakeSectionShell<
   TItem extends IntakeListItem,
@@ -69,8 +69,7 @@ export function IntakeSectionShell<
   title,
   description,
   inputSlot,
-  listHeading,
-  emptyMessage,
+  savedLabel,
   itemKind,
   items,
   isListPending,
@@ -95,6 +94,7 @@ export function IntakeSectionShell<
   renderReadyPreview,
 }: IntakeSectionShellProps<TItem, TDetail>) {
   const headingId = useId();
+  const hasItems = items.length > 0;
   const activeItem = detail.data;
   const activeId = activeItem?.id ?? null;
   const activeStatus = activeItem?.status;
@@ -114,45 +114,35 @@ export function IntakeSectionShell<
       setLiveStatusMessage(
         activeStatus === "ready"
           ? `Your ${itemKind} is ready.`
-          : `Your ${itemKind} extraction failed.`,
+          : `Your ${itemKind} could not be read.`,
       );
     }
     prevStateRef.current = { id: activeId, status: activeStatus };
   }, [activeId, activeStatus, itemKind]);
 
   return (
-    <section aria-labelledby={headingId} className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2
-            id={headingId}
-            className="text-lg font-semibold tracking-tight text-foreground"
-          >
+    <section
+      aria-labelledby={title ? headingId : undefined}
+      className="flex min-w-0 flex-col"
+    >
+      {title ? (
+        <div>
+          <h2 id={headingId} className="text-base font-semibold tracking-tight">
             {title}
           </h2>
-          <p className="mt-0.5 text-sm text-muted">{description}</p>
+          {description ? (
+            <p className="mt-1 text-sm text-muted">{description}</p>
+          ) : null}
         </div>
-        {activeItem && activeItem.status !== "ready" ? (
-          <StatusChip status={activeItem.status} />
-        ) : null}
-      </div>
+      ) : null}
 
       <span className="sr-only" aria-live="polite">
         {liveStatusMessage}
       </span>
 
-      <div>{inputSlot}</div>
+      <div className={title ? "mt-4" : ""}>{inputSlot}</div>
 
-      <div className="space-y-3 pt-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">
-            {listHeading}
-          </h3>
-          <span className="font-mono text-xs tabular-nums text-muted">
-            {items.length} saved
-          </span>
-        </div>
-
+      <div className="mt-5 space-y-2.5">
         {deleteError ? (
           <Alert status="danger" role="alert">
             <Alert.Indicator />
@@ -165,17 +155,11 @@ export function IntakeSectionShell<
 
         {isListPending ? (
           <div
-            className="divide-y divide-separator border-y border-separator"
             role="status"
             aria-busy="true"
             aria-label={`Loading saved ${itemKind}s`}
           >
-            <div className="py-3">
-              <Skeleton className="h-9 w-full rounded-md" />
-            </div>
-            <div className="py-3">
-              <Skeleton className="h-9 w-full rounded-md" />
-            </div>
+            <Skeleton className="h-12 w-full rounded-md" />
           </div>
         ) : isListError && items.length === 0 ? (
           <Alert status="danger" role="alert">
@@ -186,39 +170,31 @@ export function IntakeSectionShell<
                 {getApiErrorMessage(listError)}
               </Alert.Description>
               <div className="mt-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="rounded-lg"
-                  onPress={onRetryList}
-                >
+                <Button size="sm" variant="secondary" onPress={onRetryList}>
                   Try again
                 </Button>
               </div>
             </Alert.Content>
           </Alert>
-        ) : items.length === 0 ? (
-          <p className="border-y border-separator py-5 text-sm text-muted">
-            {emptyMessage}
+        ) : !hasItems ? (
+          <p className="border-t border-separator pt-3 text-xs text-muted">
+            No saved {itemKind}s yet. Add one above to use it in your interview.
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted">{savedLabel}</p>
+
             {isListError ? (
               <Alert status="warning" role="status">
                 <Alert.Indicator />
                 <Alert.Content>
                   <Alert.Title>Could not refresh list</Alert.Title>
                   <Alert.Description>
-                    Showing previously loaded {itemKind}s.{" "}
+                    These are the {itemKind}s we loaded earlier.{" "}
                     {getApiErrorMessage(listError)}
                   </Alert.Description>
                   <div className="mt-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="rounded-lg"
-                      onPress={onRetryList}
-                    >
+                    <Button size="sm" variant="secondary" onPress={onRetryList}>
                       Try again
                     </Button>
                   </div>
@@ -230,54 +206,52 @@ export function IntakeSectionShell<
               {items.map((item) => {
                 const isSelected = item.id === selectedId;
                 const label = getItemLabel(item);
-                const meta = getItemMeta(item);
                 return (
                   <li
                     key={item.id}
-                    className={`flex flex-col gap-2.5 px-2.5 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between ${
+                    className={`flex items-center gap-2 pr-1 transition-colors ${
                       isSelected
-                        ? "bg-accent-soft/45"
-                        : "hover:bg-surface/75"
+                        ? "bg-surface-secondary/60"
+                        : "hover:bg-surface-secondary/40"
                     }`}
                   >
                     <button
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => onSelect(item.id)}
-                      className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-0.5 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      className="keyboard-focus flex min-h-12 min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-2 text-left"
                     >
                       <span
                         aria-hidden="true"
-                        className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                        className={`flex size-4 shrink-0 items-center justify-center rounded-full border bg-background ${
                           isSelected
-                            ? "border-accent bg-surface"
-                            : "border-field-border bg-surface"
+                            ? "border-foreground"
+                            : "border-field-border"
                         }`}
                       >
                         {isSelected ? (
-                          <span className="size-2 rounded-full bg-accent" />
+                          <span className="size-2 rounded-full bg-foreground" />
                         ) : null}
                       </span>
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-sm font-medium text-foreground">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">
                           {label}
                         </span>
-                        <span className="mt-0.5 truncate text-xs text-muted">
-                          {meta}
+                        <span className="block truncate text-xs text-muted">
+                          {getItemMeta(item)}
                         </span>
                       </span>
+                      {item.status !== "ready" ? (
+                        <StatusChip status={item.status} />
+                      ) : null}
                     </button>
-
-                    <div className="flex shrink-0 items-center justify-between gap-2 pl-7 sm:justify-end sm:pl-0">
-                      <StatusChip status={item.status} size="sm" />
-                      <ConfirmDeleteButton
-                        itemName={label}
-                        itemKind={itemKind}
-                        isPending={deletingId === item.id}
-                        isDisabled={isDeletePending}
-                        onConfirm={() => onDelete(item.id)}
-                      />
-                    </div>
+                    <ConfirmDeleteButton
+                      itemName={label}
+                      itemKind={itemKind}
+                      isPending={deletingId === item.id}
+                      isDisabled={isDeletePending}
+                      onConfirm={() => onDelete(item.id)}
+                    />
                   </li>
                 );
               })}
@@ -287,19 +261,14 @@ export function IntakeSectionShell<
       </div>
 
       {selectedId ? (
-        <div className="space-y-3 pt-1">
-          <h3 className="text-sm font-semibold text-foreground">
-            {previewHeading}
-          </h3>
-
+        <div className="mt-1.5">
           {detail.isPending && !activeItem ? (
             <div
-              className="space-y-2"
               role="status"
               aria-busy="true"
               aria-label={`Loading ${itemKind} details`}
             >
-              <Skeleton className="h-20 w-full rounded-lg" />
+              <Skeleton className="h-7 w-44 rounded-md" />
             </div>
           ) : detail.isError && !activeItem ? (
             <Alert status="danger" role="alert">
@@ -313,7 +282,6 @@ export function IntakeSectionShell<
                   <Button
                     size="sm"
                     variant="secondary"
-                    className="rounded-lg"
                     onPress={() => void detail.refetch()}
                   >
                     Try again
@@ -327,9 +295,9 @@ export function IntakeSectionShell<
                 <Alert status="warning" role="status">
                   <Alert.Indicator />
                   <Alert.Content>
-                    <Alert.Title>Background refresh failed</Alert.Title>
+                    <Alert.Title>Could not refresh this</Alert.Title>
                     <Alert.Description>
-                      Showing last loaded details.{" "}
+                      These are the details we loaded earlier.{" "}
                       {getApiErrorMessage(detail.error)}
                     </Alert.Description>
                   </Alert.Content>
@@ -342,14 +310,14 @@ export function IntakeSectionShell<
                   <Alert.Content>
                     <Alert.Title>
                       {detail.pollingTimedOut
-                        ? "Extraction is taking longer than expected"
+                        ? "This is taking longer than usual"
                         : activeItem.status === "queued"
                           ? queuedTitle
                           : processingTitle}
                     </Alert.Title>
                     <Alert.Description>
                       {detail.pollingTimedOut
-                        ? "Auto-refresh paused after 3 minutes. Check status again to resume."
+                        ? "We stopped checking after 3 minutes. Check again to pick it back up."
                         : processingDescription}
                     </Alert.Description>
                     {detail.pollingTimedOut ? (
@@ -358,7 +326,6 @@ export function IntakeSectionShell<
                           size="sm"
                           variant="secondary"
                           isPending={detail.isFetching}
-                          className="rounded-lg"
                           onPress={() => void detail.resetAndRefetch()}
                         >
                           {({ isPending }) => (
@@ -383,7 +350,15 @@ export function IntakeSectionShell<
                   </Alert.Content>
                 </Alert>
               ) : (
-                renderReadyPreview(activeItem)
+                <details key={activeItem.id} className="group">
+                  <summary className="keyboard-focus inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-medium text-muted hover:text-foreground [&::-webkit-details-marker]:hidden">
+                    <DisclosureIcon />
+                    {previewHeading}
+                  </summary>
+                  <div className="mt-2 border-l-2 border-separator py-1 pl-4 text-sm">
+                    {renderReadyPreview(activeItem)}
+                  </div>
+                </details>
               )}
             </div>
           ) : null}

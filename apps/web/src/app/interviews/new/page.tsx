@@ -5,31 +5,41 @@ import { redirect } from "next/navigation";
 import { InterviewSetupClient } from "./interview-setup-client";
 
 export const metadata: Metadata = {
-  title: "New Interview — Caliber AI",
+  title: "Job description | Caliber AI",
 };
 
-export default async function NewInterviewPage() {
+function parseDuration(raw: string | undefined): number {
+  const num = Number(raw);
+  if (num === 15 || num === 20 || num === 30) {
+    return num;
+  }
+  return 15;
+}
+
+export default async function NewInterviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    resumeId?: string;
+    jdId?: string;
+    duration?: string;
+  }>;
+}) {
   const session = await getSession();
 
   if (!session) {
     redirect("/sign-in");
   }
 
-  return (
-    <AppShell user={session.user} activeNav="new">
-      <div className="flex flex-col gap-6 sm:gap-8">
-        <section className="border-b border-separator pb-6">
-          <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-            Prepare a mock interview
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-muted">
-            Pair your resume with a target job description—or load a sample role
-            in one click—to build a structured, time-boxed interview brief.
-          </p>
-        </section>
+  const params = await searchParams;
 
-        <InterviewSetupClient />
-      </div>
+  return (
+    <AppShell user={session.user}>
+      <InterviewSetupClient
+        initialResumeId={params.resumeId ?? null}
+        initialJdId={params.jdId ?? null}
+        initialDuration={parseDuration(params.duration)}
+      />
     </AppShell>
   );
 }

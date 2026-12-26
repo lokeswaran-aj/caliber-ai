@@ -18,39 +18,29 @@ export default function RootError({ error, retry }: RootErrorProps) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
-      <header className="border-b border-separator bg-surface">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <BrandMark />
-        </div>
+      <header className="mx-auto flex h-20 w-full max-w-6xl items-center px-4 sm:px-6">
+        <BrandMark />
       </header>
 
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12 focus:outline-none sm:px-6"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 pt-[14vh] focus:outline-none sm:px-6"
       >
-        <div className="space-y-6">
-          <div className="space-y-1.5">
-            <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground">
-              Something went wrong
-            </h1>
-            <p role="alert" className="text-sm leading-relaxed text-muted">
-              We hit a temporary problem loading this page. Try again in a
-              moment, or return home.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="primary" className="rounded-lg" onPress={retry}>
-              Try again
-            </Button>
-            <Link
-              href="/"
-              className={`${buttonVariants({ variant: "outline" })} rounded-lg`}
-            >
-              Back to home
-            </Link>
-          </div>
+        <h1 className="type-display max-w-[14ch] text-5xl md:text-7xl">
+          That page fell over.
+        </h1>
+        <p role="alert" className="mt-5 max-w-[44ch] text-pretty text-lg">
+          We hit a temporary problem loading it. Try again in a moment, or go
+          back to the start.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <Button variant="primary" onPress={retry}>
+            Try again
+          </Button>
+          <Link href="/" className={buttonVariants({ variant: "ghost" })}>
+            Back to home
+          </Link>
         </div>
       </main>
     </div>

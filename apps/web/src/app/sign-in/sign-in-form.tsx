@@ -72,7 +72,7 @@ export function SignInForm() {
     <Form
       method="post"
       validationBehavior="aria"
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-5"
       onSubmit={handleSubmit(onSubmit)}
     >
       {errors.root?.message ? (
@@ -95,7 +95,6 @@ export function SignInForm() {
             name={field.name}
             type="email"
             value={field.value}
-            variant="secondary"
             onBlur={field.onBlur}
             onChange={field.onChange}
           >
@@ -104,7 +103,7 @@ export function SignInForm() {
               ref={field.ref}
               autoComplete="email"
               spellCheck={false}
-              placeholder="you@company.com"
+              placeholder="you@example.com…"
             />
             {fieldState.error ? (
               <FieldError>{fieldState.error.message}</FieldError>
@@ -123,7 +122,6 @@ export function SignInForm() {
             name={field.name}
             type={showPassword ? "text" : "password"}
             value={field.value}
-            variant="secondary"
             onBlur={field.onBlur}
             onChange={field.onChange}
           >
@@ -132,14 +130,14 @@ export function SignInForm() {
               <Input
                 ref={field.ref}
                 autoComplete="current-password"
-                placeholder="Enter your password"
-                className="w-full pr-14"
+                placeholder="Your password…"
+                className="w-full pr-16"
               />
               <button
                 type="button"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-1 right-1.5 inline-flex items-center rounded-md px-2 text-xs font-medium text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="keyboard-focus absolute inset-y-0 right-0 inline-flex items-center rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:text-foreground"
               >
                 {showPassword ? "Hide" : "Show"}
               </button>
@@ -155,7 +153,7 @@ export function SignInForm() {
         type="submit"
         fullWidth
         isPending={isPending}
-        className="mt-1 rounded-lg"
+        className="mt-2 h-11 md:h-11"
       >
         {({ isPending: pending }) => (
           <>

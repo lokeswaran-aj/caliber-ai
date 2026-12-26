@@ -1,10 +1,8 @@
 "use client";
 
-import { InlineSpinner } from "@/components/inline-spinner";
+import { SetupSteps } from "@/components/intake/setup-steps";
 import { StatusChip } from "@/components/intake/status-chip";
-import { getApiErrorMessage } from "@/lib/api-client";
 import {
-  createInterview,
   getJobDescription,
   getListPollInterval,
   getResume,
@@ -13,29 +11,37 @@ import {
   listResumes,
   resolveEffectiveSelectionId,
 } from "@/lib/intake-api";
-import { Alert, Button } from "@heroui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { DemoPresetBar } from "./demo-preset-bar";
 import { JdSection } from "./jd-section";
-import { ResumeSection } from "./resume-section";
 
+/** Topic counts match what the planner aims for at each length. */
 const DURATION_OPTIONS = [
-  { minutes: 15, hint: "3 topics" },
-  { minutes: 20, hint: "3–4 topics" },
-  { minutes: 30, hint: "4–5 topics" },
+  { minutes: 15, topics: 3 },
+  { minutes: 20, topics: 4 },
+  { minutes: 30, topics: 5 },
 ] as const;
 
-export function InterviewSetupClient() {
+export interface InterviewSetupClientProps {
+  initialResumeId?: string | null;
+  initialJdId?: string | null;
+  initialDuration?: number;
+}
+
+export function InterviewSetupClient({
+  initialResumeId = null,
+  initialJdId = null,
+  initialDuration = 15,
+}: InterviewSetupClientProps) {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const [selectedResumeId, setSelectedResumeId] = useState<string | null>(null);
-  const [selectedJdId, setSelectedJdId] = useState<string | null>(null);
-  const [targetDurationMin, setTargetDurationMin] = useState<number>(15);
-  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [selectedJdId, setSelectedJdId] = useState<string | null>(initialJdId);
+  const [targetDurationMin, setTargetDurationMin] =
+    useState<number>(initialDuration);
 
   const resumesQuery = useQuery({
     queryKey: intakeQueryKeys.resumes(),
@@ -52,7 +58,7 @@ export function InterviewSetupClient() {
   const jds = jdsQuery.data ?? [];
 
   const effectiveResumeId = resolveEffectiveSelectionId(
-    selectedResumeId,
+    initialResumeId,
     resumes,
   );
   const effectiveJdId = resolveEffectiveSelectionId(selectedJdId, jds);
@@ -75,42 +81,30 @@ export function InterviewSetupClient() {
   const effectiveResume =
     resumeDetailQuery.data ??
     (effectiveResumeId
-      ? resumes.find((r) => r.id === effectiveResumeId) ?? null
+      ? (resumes.find((r) => r.id === effectiveResumeId) ?? null)
       : null);
 
   const effectiveJd =
     jdDetailQuery.data ??
-    (effectiveJdId ? jds.find((j) => j.id === effectiveJdId) ?? null : null);
+    (effectiveJdId ? (jds.find((j) => j.id === effectiveJdId) ?? null) : null);
 
   const isResumeReady = effectiveResume?.status === "ready";
   const isJdReady = effectiveJd?.status === "ready";
-  const canGenerate = Boolean(
+  const canContinue = Boolean(
     effectiveResume && effectiveJd && isResumeReady && isJdReady,
   );
 
-  const createInterviewMutation = useMutation({
-    mutationFn: () => {
-      if (!effectiveResume || !effectiveJd) {
-        throw new Error("Please select a ready resume and job description.");
-      }
-      return createInterview({
-        resume_id: effectiveResume.id,
-        job_description_id: effectiveJd.id,
-        target_duration_min: targetDurationMin,
-      });
-    },
-    onSuccess: (created) => {
-      setGenerateError(null);
-      queryClient.setQueryData(intakeQueryKeys.interview(created.id), created);
-      void queryClient.invalidateQueries({
-        queryKey: intakeQueryKeys.interviews(),
-      });
-      router.push(`/interviews/${created.id}`);
-    },
-    onError: (err) => {
-      setGenerateError(getApiErrorMessage(err));
-    },
-  });
+  const topicCount =
+    DURATION_OPTIONS.find((option) => option.minutes === targetDurationMin)
+      ?.topics ?? DURATION_OPTIONS[0].topics;
+
+  const resumeLabel = effectiveResume
+    ? (effectiveResume.candidate_name ??
+      effectiveResume.original_filename ??
+      "Uploaded resume")
+    : resumesQuery.isPending
+      ? "Loading…"
+      : "No resume selected";
 
   const handleDurationKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -130,178 +124,142 @@ export function InterviewSetupClient() {
     }
   };
 
+  const handleNext = () => {
+    if (!effectiveResume || !effectiveJd || !canContinue) {
+      return;
+    }
+    const params = new URLSearchParams({
+      resumeId: effectiveResume.id,
+      jdId: effectiveJd.id,
+      duration: String(targetDurationMin),
+    });
+    router.push(`/interviews/new/audio-check?${params.toString()}`);
+  };
+
   return (
-    <div className="space-y-8">
-      <DemoPresetBar
-        onApplied={(result) => {
-          setGenerateError(null);
-          setSelectedResumeId(result.resume.id);
-          setSelectedJdId(result.job_description.id);
-        }}
-      />
+    <div className="max-w-2xl space-y-5">
+      <div className="space-y-2.5">
+        <SetupSteps current="job" resumeHref="/interviews/new/resume" />
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          Add the job description
+        </h1>
+      </div>
 
-      <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
-        <div className="space-y-10 lg:col-span-7">
-          <ResumeSection
-            selectedResumeId={selectedResumeId}
-            onSelectResume={(id) => {
-              setGenerateError(null);
-              setSelectedResumeId(id);
-            }}
-          />
-
-          <div className="border-t border-separator pt-10">
-            <JdSection
-              selectedJdId={selectedJdId}
-              onSelectJd={(id) => {
-                setGenerateError(null);
-                setSelectedJdId(id);
-              }}
-            />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-y border-separator py-2.5">
+        <div className="min-w-0">
+          <p className="text-xs text-muted">Resume</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium text-foreground">
+              {resumeLabel}
+            </span>
+            {effectiveResume?.status && effectiveResume.status !== "ready" ? (
+              <StatusChip status={effectiveResume.status} />
+            ) : null}
           </div>
         </div>
-
-        <aside
-          aria-labelledby="session-summary-heading"
-          className="space-y-6 border-t border-separator pt-8 lg:sticky lg:top-24 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0"
+        <Link
+          href="/interviews/new/resume"
+          className="keyboard-focus text-link rounded-sm text-xs font-medium text-muted hover:text-foreground"
         >
-          <div>
-            <h2
-              id="session-summary-heading"
-              className="text-lg font-semibold tracking-tight text-foreground"
-            >
-              Session Summary
-            </h2>
-            <p className="mt-0.5 text-sm text-muted">
-              Confirm your inputs and round length to generate the brief.
-            </p>
-          </div>
-
-          <div className="divide-y divide-separator border-y border-separator">
-            <div className="flex items-center justify-between gap-3 py-4">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-muted">Resume</p>
-                <p className="mt-0.5 truncate text-sm font-medium text-foreground">
-                  {effectiveResume
-                    ? (effectiveResume.candidate_name ??
-                      effectiveResume.original_filename ??
-                      "Uploaded Resume")
-                    : effectiveResumeId
-                      ? "Loading resume…"
-                      : "Not selected yet"}
-                </p>
-              </div>
-              {effectiveResume ? (
-                <StatusChip status={effectiveResume.status} size="sm" />
-              ) : null}
-            </div>
-
-            <div className="flex items-center justify-between gap-3 py-4">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-muted">Target Role</p>
-                <p className="mt-0.5 truncate text-sm font-medium text-foreground">
-                  {effectiveJd
-                    ? ([effectiveJd.role_title, effectiveJd.company_name]
-                        .filter(Boolean)
-                        .join(" — ") ||
-                      effectiveJd.original_filename ||
-                      "Job Description")
-                    : effectiveJdId
-                      ? "Loading role…"
-                      : "Not selected yet"}
-                </p>
-              </div>
-              {effectiveJd ? (
-                <StatusChip status={effectiveJd.status} size="sm" />
-              ) : null}
-            </div>
-
-            <div className="space-y-3 py-4">
-              <p className="text-xs font-medium text-muted">Round Duration</p>
-              <div
-                role="radiogroup"
-                aria-label="Target interview duration"
-                className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-surface"
-              >
-                {DURATION_OPTIONS.map((option, index) => {
-                  const isActive = targetDurationMin === option.minutes;
-                  return (
-                    <button
-                      key={option.minutes}
-                      ref={(el) => {
-                        radioRefs.current[index] = el;
-                      }}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      onClick={() => setTargetDurationMin(option.minutes)}
-                      onKeyDown={(e) => handleDurationKeyDown(e, index)}
-                      className={`studio-interactive flex flex-col items-start px-3 py-2.5 text-left focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
-                        isActive
-                          ? "bg-accent text-accent-foreground"
-                          : "bg-surface text-foreground hover:bg-surface-secondary/70"
-                      }`}
-                    >
-                      <span className="font-mono text-sm font-semibold tabular-nums">
-                        {option.minutes} min
-                      </span>
-                      <span
-                        className={`mt-0.5 text-[11px] leading-tight ${
-                          isActive
-                            ? "text-accent-foreground/85"
-                            : "text-muted"
-                        }`}
-                      >
-                        {option.hint}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {generateError ? (
-              <Alert status="danger" role="alert">
-                <Alert.Indicator />
-                <Alert.Content>
-                  <Alert.Title>Could not start plan generation</Alert.Title>
-                  <Alert.Description>{generateError}</Alert.Description>
-                </Alert.Content>
-              </Alert>
-            ) : null}
-
-            <Button
-              variant="primary"
-              fullWidth
-              isDisabled={!canGenerate || createInterviewMutation.isPending}
-              isPending={createInterviewMutation.isPending}
-              onPress={() => {
-                setGenerateError(null);
-                createInterviewMutation.mutate();
-              }}
-              className="rounded-lg"
-            >
-              {({ isPending }) => (
-                <>
-                  {isPending ? <InlineSpinner /> : null}
-                  {isPending
-                    ? "Building interview plan…"
-                    : "Generate Interview Plan"}
-                </>
-              )}
-            </Button>
-
-            <p className="text-xs leading-relaxed text-muted">
-              {canGenerate
-                ? "Both documents are ready. We will assemble a time-boxed topic agenda tailored to your background."
-                : "Select or finish extracting both a resume and a job description to generate your plan."}
-            </p>
-          </div>
-        </aside>
+          Change resume
+        </Link>
       </div>
+
+      <JdSection
+        selectedJdId={effectiveJdId}
+        onSelectJd={(id) => setSelectedJdId(id)}
+      />
+
+      <section
+        aria-labelledby="duration-heading"
+        className="border-t border-separator pt-6"
+      >
+        <h2
+          id="duration-heading"
+          className="text-base font-semibold tracking-tight"
+        >
+          Interview length
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          Choose how long you want this practice round to run.
+        </p>
+
+        <div
+          role="radiogroup"
+          aria-labelledby="duration-heading"
+          className="mt-3 flex flex-wrap items-center gap-2"
+        >
+          {DURATION_OPTIONS.map((option, index) => {
+            const isActive = targetDurationMin === option.minutes;
+            return (
+              <button
+                key={option.minutes}
+                ref={(el) => {
+                  radioRefs.current[index] = el;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => setTargetDurationMin(option.minutes)}
+                onKeyDown={(e) => handleDurationKeyDown(e, index)}
+                className={`keyboard-focus rounded-lg border px-3.5 py-2 text-sm font-medium tabular-nums transition-colors ${
+                  isActive
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-foreground hover:bg-surface-secondary"
+                }`}
+              >
+                {option.minutes} min
+              </button>
+            );
+          })}
+          <span aria-live="polite" className="ml-1 text-sm text-muted">
+            About {topicCount} topics
+          </span>
+        </div>
+      </section>
+
+      <div className="flex flex-col-reverse gap-3 border-t border-separator pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <Link
+          href="/interviews/new/resume"
+          className="keyboard-focus inline-flex min-h-9 items-center gap-1 self-start rounded-md text-sm text-muted transition-colors hover:text-foreground"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            className="size-4"
+          >
+            <path
+              d="M10 3.5L5.5 8L10 12.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Back to resume
+        </Link>
+
+        <Button
+          variant="primary"
+          size="md"
+          isDisabled={!canContinue}
+          onPress={handleNext}
+          aria-describedby={canContinue ? undefined : "job-continue-hint"}
+          className="font-medium"
+        >
+          Next: Test mic &amp; speaker
+        </Button>
+      </div>
+
+      {!canContinue ? (
+        <p id="job-continue-hint" className="text-xs text-muted">
+          {!isResumeReady
+            ? "Go back and pick a ready resume first."
+            : "Add or select a ready job description before testing your audio."}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -82,7 +82,7 @@ export function SignUpForm() {
     <Form
       method="post"
       validationBehavior="aria"
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-5"
       onSubmit={handleSubmit(onSubmit)}
     >
       {errors.root?.message ? (
@@ -104,7 +104,6 @@ export function SignUpForm() {
             isInvalid={fieldState.invalid}
             name={field.name}
             value={field.value}
-            variant="secondary"
             onBlur={field.onBlur}
             onChange={field.onChange}
           >
@@ -112,7 +111,7 @@ export function SignUpForm() {
             <Input
               ref={field.ref}
               autoComplete="name"
-              placeholder="Alex Rivera"
+              placeholder="Alex Rivera…"
             />
             {fieldState.error ? (
               <FieldError>{fieldState.error.message}</FieldError>
@@ -131,7 +130,6 @@ export function SignUpForm() {
             name={field.name}
             type="email"
             value={field.value}
-            variant="secondary"
             onBlur={field.onBlur}
             onChange={field.onChange}
           >
@@ -140,7 +138,7 @@ export function SignUpForm() {
               ref={field.ref}
               autoComplete="email"
               spellCheck={false}
-              placeholder="you@company.com"
+              placeholder="you@example.com…"
             />
             {fieldState.error ? (
               <FieldError>{fieldState.error.message}</FieldError>
@@ -159,7 +157,6 @@ export function SignUpForm() {
             name={field.name}
             type={showPassword ? "text" : "password"}
             value={field.value}
-            variant="secondary"
             onBlur={field.onBlur}
             onChange={field.onChange}
           >
@@ -168,20 +165,20 @@ export function SignUpForm() {
               <Input
                 ref={field.ref}
                 autoComplete="new-password"
-                placeholder="Create a password"
-                className="w-full pr-14"
+                placeholder="Choose a password…"
+                className="w-full pr-16"
               />
               <button
                 type="button"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-1 right-1.5 inline-flex items-center rounded-md px-2 text-xs font-medium text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                className="keyboard-focus absolute inset-y-0 right-0 inline-flex items-center rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:text-foreground"
               >
                 {showPassword ? "Hide" : "Show"}
               </button>
             </div>
             <Description>
-              Minimum {MIN_PASSWORD_LENGTH} characters.
+              At least {MIN_PASSWORD_LENGTH} characters.
             </Description>
             {fieldState.error ? (
               <FieldError>{fieldState.error.message}</FieldError>
@@ -194,7 +191,7 @@ export function SignUpForm() {
         type="submit"
         fullWidth
         isPending={isPending}
-        className="mt-1 rounded-lg"
+        className="mt-2 h-11 md:h-11"
       >
         {({ isPending: pending }) => (
           <>

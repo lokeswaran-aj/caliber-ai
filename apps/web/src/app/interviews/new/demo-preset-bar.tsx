@@ -61,53 +61,39 @@ export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
     : null;
 
   return (
-    <section
-      aria-labelledby="quick-start-heading"
-      className="border-b border-separator pb-6"
-    >
-      <div className="flex flex-col gap-3.5 xl:flex-row xl:items-center xl:justify-between">
-        <div className="min-w-0">
-          <h2
-            id="quick-start-heading"
-            className="text-sm font-semibold text-foreground"
-          >
-            Quick start with a sample role
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            Pre-load a realistic resume and job description pair to try the
-            planner immediately.
-          </p>
-        </div>
+    <section aria-labelledby="quick-start-heading">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+        <span id="quick-start-heading" className="text-xs font-medium text-muted">
+          Quick fill sample:
+        </span>
 
         {presetsQuery.isPending ? (
           <div
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:shrink-0"
+            className="flex flex-wrap gap-2"
             role="status"
             aria-busy="true"
             aria-label="Loading sample roles"
           >
-            <Skeleton className="h-9 w-full rounded-lg xl:w-52" />
-            <Skeleton className="h-9 w-full rounded-lg xl:w-52" />
+            <Skeleton className="h-8 w-44 rounded-lg" />
+            <Skeleton className="h-8 w-44 rounded-lg" />
           </div>
         ) : presetsQuery.isError ? (
-          <div className="flex items-center gap-2 xl:shrink-0">
-            <span className="text-xs text-danger">
-              Could not load sample roles.
-            </span>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-danger">Could not load samples.</span>
             <Button
               size="sm"
               variant="secondary"
-              className="rounded-lg"
               onPress={() => void presetsQuery.refetch()}
             >
               Try again
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:shrink-0 xl:items-center">
+          <div className="flex flex-wrap gap-2">
             {presets.map((preset) => {
               const isApplyingThis =
                 applyMutation.isPending && activePresetId === preset.preset_id;
+              const label = `${preset.label} at ${preset.company_name}`;
               return (
                 <Button
                   key={preset.preset_id}
@@ -116,19 +102,14 @@ export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
                   isPending={isApplyingThis}
                   isDisabled={applyMutation.isPending}
                   onPress={() =>
-                    applyMutation.mutate({
-                      id: preset.preset_id,
-                      label: `${preset.label} (${preset.company_name})`,
-                    })
+                    applyMutation.mutate({ id: preset.preset_id, label })
                   }
-                  className="rounded-lg border border-border bg-surface hover:bg-surface-secondary/70"
+                  className="h-auto min-h-8 max-w-full whitespace-normal rounded-md px-2.5 py-1 text-left text-xs font-medium text-foreground"
                 >
                   {({ isPending }) => (
                     <>
                       {isPending ? <InlineSpinner /> : null}
-                      {isPending
-                        ? "Loading…"
-                        : `${preset.label} · ${preset.company_name}`}
+                      {isPending ? "Loading…" : label}
                     </>
                   )}
                 </Button>
@@ -142,14 +123,14 @@ export function DemoPresetBar({ onApplied }: DemoPresetBarProps) {
         <p
           role="status"
           aria-live="polite"
-          className="mt-3 border-t border-separator pt-2.5 text-xs font-medium text-accent-soft-foreground"
+          className="mt-2 text-xs font-medium text-success"
         >
-          Loaded {appliedLabel}. Both inputs are ready in the session summary.
+          Loaded {appliedLabel}. Ready to plan your interview below.
         </p>
       ) : null}
 
       {applyError ? (
-        <div className="mt-3">
+        <div className="mt-2">
           <Alert status="danger" role="alert">
             <Alert.Indicator />
             <Alert.Content>

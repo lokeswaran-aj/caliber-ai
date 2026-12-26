@@ -2,63 +2,48 @@ import Link from "next/link";
 
 interface BrandMarkProps {
   href?: string;
-  inverted?: boolean;
   compactOnMobile?: boolean;
+  /** Use normal dashboard font weight instead of expanded display type. */
+  plain?: boolean;
 }
 
-/**
- * Calibrated acoustic reticle & vernier waveform emblem.
- * Keeps `whitespace-nowrap` and `shrink-0` so the wordmark never breaks across lines on narrow viewports.
- */
+/** The hot seat: a tomato side chair beside the wordmark. */
 export function BrandMark({
   href = "/",
-  inverted = false,
   compactOnMobile = false,
+  plain = false,
 }: BrandMarkProps) {
   return (
     <Link
       href={href}
       aria-label="Caliber AI"
-      className={`inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 ${
-        inverted ? "text-studio-foreground" : "text-foreground"
-      }`}
+      translate="no"
+      className="keyboard-focus inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg text-foreground"
     >
-      <span
+      <svg
         aria-hidden="true"
-        className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${
-          inverted
-            ? "border border-studio-border bg-studio-elevated text-studio-signal"
-            : "bg-accent text-accent-foreground"
-        }`}
+        viewBox="0 0 24 26"
+        fill="none"
+        className={plain ? "h-6 w-auto shrink-0" : "h-7 w-auto shrink-0"}
       >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 18 18"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          {/* Graduated acoustic signal bars */}
-          <path
-            d="M4 6.5V11.5M7.33 4V14M10.67 5.5V12.5M14 7.5V10.5"
-            stroke="currentColor"
-            strokeWidth="1.65"
-            strokeLinecap="round"
-          />
-          {/* Fine horizontal calibration datum */}
-          <path
-            d="M2.25 9H15.75"
-            stroke="currentColor"
-            strokeOpacity="0.4"
-            strokeWidth="1"
-            strokeLinecap="round"
-          />
-        </svg>
-      </span>
+        <path
+          d="M7.5 15.5 5.5 24M17.5 16l2.2 8"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+        <path
+          d="M5.6 3.5c.2 4.4.4 7.2 1.2 9 .6 1.3 1.7 1.7 3.2 1.7h8.5"
+          stroke="var(--tomato)"
+          strokeWidth="4.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
       <span
-        className={`text-[15px] font-semibold tracking-tight ${
-          compactOnMobile ? "hidden sm:inline" : ""
-        }`}
+        className={`${
+          plain ? "text-base font-semibold tracking-tight" : "type-heading text-lg"
+        } ${compactOnMobile ? "hidden sm:inline" : ""}`}
       >
         Caliber AI
       </span>

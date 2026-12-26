@@ -8,13 +8,20 @@ export const MIN_JD_TEXT_CHARS = 50;
 export const MAX_JD_TEXT_CHARS = 40_000;
 export const MAX_JD_URL_LENGTH = 2048;
 export const CONSENT_VERSION = "2026-01";
+export const RECORDING_CONSENT_VERSION = "v1";
 export const LIST_POLL_INTERVAL_MS = 2_000;
 
 export const LINKEDIN_URL_ERROR_MESSAGE =
   "LinkedIn job links can't be extracted automatically — please copy-paste the job description text or upload a PDF instead.";
 
 export type DocumentStatus = "queued" | "processing" | "ready" | "failed";
-export type InterviewStatus = "queued" | "generating_plan" | "ready" | "failed";
+export type InterviewStatus =
+  | "queued"
+  | "generating_plan"
+  | "ready"
+  | "in_progress"
+  | "completed"
+  | "failed";
 export type IntakeStatus = DocumentStatus | InterviewStatus;
 
 export interface ResumeBasics {
@@ -141,39 +148,6 @@ export interface ApplyDemoPresetResponse {
   job_description: JobDescriptionDetail;
 }
 
-export type TopicCategory =
-  | "resume_deep_dive"
-  | "jd_technical"
-  | "memory_probe";
-
-export interface InterviewTopic {
-  id: string;
-  category: TopicCategory;
-  title: string;
-  opening_question: string;
-  key_concepts_to_probe: string[];
-  nudge_hints: string[];
-  target_minutes: number;
-}
-
-export interface MemoryProbe {
-  topic: string;
-  past_mistake: string;
-  expected_mastery: string;
-}
-
-export interface InterviewBrief {
-  brief_id: string;
-  candidate_name: string;
-  role_title: string;
-  company_context: string;
-  target_duration_min: number;
-  candidate_summary: string;
-  keyterms: string[];
-  topics: InterviewTopic[];
-  past_mistakes: MemoryProbe[];
-}
-
 export interface InterviewSummary {
   id: string;
   resume_id: string | null;
@@ -183,12 +157,32 @@ export interface InterviewSummary {
   target_duration_min: number;
   status: InterviewStatus;
   error_message: string | null;
+  started_at: string | null;
+  ended_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface InterviewDetail extends InterviewSummary {
-  interview_plan_json: InterviewBrief | null;
+  recording_consent_accepted_at: string | null;
+  recording_consent_version: string | null;
+}
+
+export interface JoinInterviewPayload {
+  recording_consent_accepted?: boolean;
+  recording_consent_version?: string;
+}
+
+export interface EndInterviewPayload {
+  only_if_ready?: boolean;
+}
+
+export interface JoinInterviewResponse {
+  server_url: string;
+  participant_token: string;
+  room_name: string;
+  reconnect_grace_seconds: number;
+  is_rejoin: boolean;
 }
 
 export interface InterviewListResponse {
@@ -220,7 +214,12 @@ export function isInProgressStatus(status: string | undefined | null): boolean {
 }
 
 export function isTerminalStatus(status: string | undefined | null): boolean {
-  return status === "ready" || status === "failed";
+  return (
+    status === "ready" ||
+    status === "in_progress" ||
+    status === "completed" ||
+    status === "failed"
+  );
 }
 
 /**
@@ -511,4 +510,26 @@ export async function getInterview(
 
 export async function deleteInterview(interviewId: string): Promise<void> {
   await apiClient.delete(`/api/interviews/${interviewId}`);
+}
+
+export async function joinInterview(
+  interviewId: string,
+  payload: JoinInterviewPayload = {},
+): Promise<JoinInterviewResponse> {
+  const { data } = await apiClient.post<JoinInterviewResponse>(
+    `/api/interviews/${interviewId}/join`,
+    payload,
+  );
+  return data;
+}
+
+export async function endInterview(
+  interviewId: string,
+  payload?: EndInterviewPayload,
+): Promise<InterviewDetail> {
+  const { data } = await apiClient.post<InterviewDetail>(
+    `/api/interviews/${interviewId}/end`,
+    payload,
+  );
+  return data;
 }

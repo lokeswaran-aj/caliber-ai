@@ -21,6 +21,7 @@ export interface MeResponse {
 
 interface ApiErrorPayload {
   error?: {
+    code?: string;
     message?: string;
   };
 }
@@ -94,6 +95,13 @@ export function getApiErrorMessage(error: unknown): string {
   }
 
   return "Something went wrong. Please try again.";
+}
+
+export function getApiErrorCode(error: unknown): string | null {
+  if (axios.isAxiosError<ApiErrorPayload>(error)) {
+    return error.response?.data?.error?.code ?? null;
+  }
+  return null;
 }
 
 export async function fetchCurrentUser(

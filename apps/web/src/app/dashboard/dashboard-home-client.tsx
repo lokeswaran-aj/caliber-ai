@@ -10,9 +10,13 @@ import {
 import { Skeleton } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
+import { resolveDashboardHomeView } from "./dashboard-home-view";
 import { RecentInterviewsCard } from "./recent-interviews-card";
 
 export function DashboardHomeClient() {
+  const [latchedOnboarding, setLatchedOnboarding] = useState(false);
+
   const interviewsQuery = useQuery({
     queryKey: intakeQueryKeys.interviews(),
     queryFn: ({ signal }) => listInterviews(signal),
@@ -25,10 +29,26 @@ export function DashboardHomeClient() {
     refetchInterval: getListPollInterval,
   });
 
-  const isInitialLoading =
-    interviewsQuery.isPending && resumesQuery.isPending;
+  const interviews = interviewsQuery.data ?? [];
+  const resumes = resumesQuery.data ?? [];
+  const view = resolveDashboardHomeView({
+    latchedOnboarding,
+    interviewsPending: interviewsQuery.isPending,
+    resumesPending: resumesQuery.isPending,
+    interviewsError: interviewsQuery.isError,
+    resumesError: resumesQuery.isError,
+    interviewCount: interviews.length,
+    resumeCount: resumes.length,
+  });
 
-  if (isInitialLoading) {
+  // Once a brand-new user enters first-time onboarding on /dashboard, keep them
+  // in the resume step after uploading a PDF or applying a quick sample instead
+  // of unmounting mid-flow when resumes.length flips from 0 to 1.
+  if (view === "onboarding" && !latchedOnboarding) {
+    setLatchedOnboarding(true);
+  }
+
+  if (view === "loading") {
     return (
       <div
         role="status"
@@ -46,17 +66,7 @@ export function DashboardHomeClient() {
     );
   }
 
-  const interviews = interviewsQuery.data ?? [];
-  const resumes = resumesQuery.data ?? [];
-  const showFirstTimeResumeOnboarding =
-    !interviewsQuery.isPending &&
-    !resumesQuery.isPending &&
-    !interviewsQuery.isError &&
-    !resumesQuery.isError &&
-    interviews.length === 0 &&
-    resumes.length === 0;
-
-  if (showFirstTimeResumeOnboarding) {
+  if (view === "onboarding") {
     return (
       <ResumeStepClient
         heading="Upload your resume"

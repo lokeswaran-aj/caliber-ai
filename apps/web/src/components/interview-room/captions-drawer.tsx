@@ -60,24 +60,19 @@ export function CaptionsDrawer({
   return (
     <aside
       aria-label="Live captions"
-      className="flex h-64 w-full shrink-0 flex-col border-t border-separator bg-surface lg:h-auto lg:w-88 lg:border-l lg:border-t-0"
+      className="flex h-64 w-full shrink-0 flex-col border-t border-separator bg-background lg:h-auto lg:w-88 lg:border-l lg:border-t-0"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-separator px-4 py-3">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">
-            Live Captions
-          </h2>
-          <p className="text-xs text-muted">
-            Real-time speech transcription
-          </p>
-        </div>
+      <div className="flex h-14 items-center justify-between gap-2 border-b border-separator px-4">
+        <h2 className="text-sm font-semibold tracking-tight text-foreground">
+          Live captions
+        </h2>
         <Button size="sm" variant="ghost" onPress={onClose}>
           Hide
         </Button>
       </div>
 
       <div
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-3"
+        className="flex-1 space-y-4 overflow-y-auto px-4 py-4"
         role="log"
         aria-live="polite"
       >
@@ -89,8 +84,8 @@ export function CaptionsDrawer({
           items.map((item) => (
             <div key={item.id} className="space-y-0.5">
               <p
-                className={`text-[11px] font-semibold uppercase tracking-wider ${
-                  item.speaker === "You" ? "text-accent" : "text-muted"
+                className={`text-xs font-medium ${
+                  item.speaker === "You" ? "text-foreground" : "text-muted"
                 }`}
               >
                 {item.speaker}

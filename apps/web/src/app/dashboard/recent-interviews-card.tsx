@@ -28,6 +28,19 @@ function formatShortDate(iso: string): string | null {
   return DATE_FORMATTER.format(date);
 }
 
+function getInterviewActionLabel(status: string): string {
+  switch (status) {
+    case "ready":
+      return "Start interview";
+    case "in_progress":
+      return "Rejoin";
+    case "completed":
+      return "View summary";
+    default:
+      return "View status";
+  }
+}
+
 export function RecentInterviewsCard() {
   const queryClient = useQueryClient();
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -73,12 +86,14 @@ export function RecentInterviewsCard() {
             Recent interviews
           </h2>
           <p className="mt-0.5 text-sm text-muted">
-            Open any interview plan to practice opening questions and nudges.
+            Start ready voice interviews, rejoin active sessions, or review
+            completed runs.
           </p>
         </div>
         {interviews.length > 0 ? (
           <span className="text-xs tabular-nums text-muted">
-            {interviews.length} {interviews.length === 1 ? "plan" : "plans"}
+            {interviews.length}{" "}
+            {interviews.length === 1 ? "interview" : "interviews"}
           </span>
         ) : null}
       </div>
@@ -87,7 +102,7 @@ export function RecentInterviewsCard() {
         <Alert status="danger" role="alert">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>Could not delete the interview plan</Alert.Title>
+            <Alert.Title>Could not delete the interview</Alert.Title>
             <Alert.Description>{deleteError}</Alert.Description>
           </Alert.Content>
         </Alert>
@@ -97,7 +112,7 @@ export function RecentInterviewsCard() {
         <Alert status="danger" role="alert">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>Could not load your interview plans</Alert.Title>
+            <Alert.Title>Could not load your interviews</Alert.Title>
             <Alert.Description>
               {getApiErrorMessage(interviewsQuery.error)}
             </Alert.Description>
@@ -115,7 +130,7 @@ export function RecentInterviewsCard() {
         <div
           role="status"
           aria-busy="true"
-          aria-label="Loading your interview plans"
+          aria-label="Loading your interviews"
           className="border-y border-separator py-3"
         >
           <Skeleton className="h-10 w-full rounded-md" />
@@ -126,7 +141,7 @@ export function RecentInterviewsCard() {
             <Alert status="warning" role="status">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Could not refresh your plans</Alert.Title>
+                <Alert.Title>Could not refresh your interviews</Alert.Title>
                 <Alert.Description>
                   These are the ones we loaded earlier.{" "}
                   {getApiErrorMessage(interviewsQuery.error)}
@@ -145,35 +160,35 @@ export function RecentInterviewsCard() {
 
           {interviews.length === 0 ? (
             <p className="border-t border-separator py-6 text-sm text-muted">
-              No interviews planned yet. Start a new interview above to generate
-              your first practice plan.
+              No interviews yet. Start a new interview above to prepare your
+              first voice round.
             </p>
           ) : (
             <div>
               <div
                 aria-hidden="true"
-                className="hidden items-center gap-4 border-b border-separator pb-2 text-xs font-medium text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_8.5rem]"
+                className="hidden items-center gap-4 border-b border-separator pb-2 text-xs font-medium text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_10rem]"
               >
                 <span>Role</span>
                 <span>Length</span>
-                <span>Planned</span>
+                <span>Created</span>
                 <span className="text-right">Actions</span>
               </div>
 
               <ul className="divide-y divide-separator border-b border-separator">
                 {interviews.map((interview) => {
                   const createdLabel = formatShortDate(interview.created_at);
-                  const planHref = `/interviews/${interview.id}`;
+                  const roomHref = `/interviews/${interview.id}`;
 
                   return (
                     <li
                       key={interview.id}
-                      className="grid grid-cols-1 items-center gap-2 py-3 transition-colors hover:bg-surface-secondary/40 sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_8.5rem] sm:gap-4"
+                      className="grid grid-cols-1 items-center gap-2 py-3 transition-colors hover:bg-surface-secondary/40 sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_10rem] sm:gap-4"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
-                            href={planHref}
+                            href={roomHref}
                             className="keyboard-focus truncate rounded-sm text-sm font-medium text-foreground hover:underline"
                           >
                             {interview.role_title}
@@ -204,18 +219,22 @@ export function RecentInterviewsCard() {
 
                       <div className="flex shrink-0 items-center gap-3 whitespace-nowrap sm:justify-end">
                         <Link
-                          href={planHref}
+                          href={roomHref}
                           className="keyboard-focus text-link rounded-sm text-sm font-medium text-foreground"
                         >
-                          Open plan
+                          {getInterviewActionLabel(interview.status)}
                         </Link>
-                        <ConfirmDeleteButton
-                          itemName={interview.role_title}
-                          itemKind="interview plan"
-                          isPending={deletingId === interview.id}
-                          isDisabled={deletingId !== null}
-                          onConfirm={() => deleteMutation.mutate(interview.id)}
-                        />
+                        {interview.status !== "in_progress" ? (
+                          <ConfirmDeleteButton
+                            itemName={interview.role_title}
+                            itemKind="interview"
+                            isPending={deletingId === interview.id}
+                            isDisabled={deletingId !== null}
+                            onConfirm={() =>
+                              deleteMutation.mutate(interview.id)
+                            }
+                          />
+                        ) : null}
                       </div>
                     </li>
                   );

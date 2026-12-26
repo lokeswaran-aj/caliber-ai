@@ -19,6 +19,7 @@ import {
   endInterview,
   getInterview,
   intakeQueryKeys,
+  isInProgressStatus,
   joinInterview,
   type JoinInterviewResponse,
 } from "@/lib/intake-api";
@@ -55,17 +56,23 @@ export function useInterviewRoomSession(interviewId: string) {
   const [liveSession, setLiveSession] = useState<ActiveLiveSession | null>(
     null,
   );
+  const [pendingDevices, setPendingDevices] =
+    useState<SavedAudioDevices | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [isRetryingStartup, setIsRetryingStartup] = useState(false);
 
   const attemptCounterRef = useRef(0);
   const activeAttemptKeyRef = useRef<number | null>(null);
+  const enterTokenRef = useRef(0);
+  const autoJoinTriggeredRef = useRef(false);
 
   const query = usePollingResource({
     queryKey: intakeQueryKeys.interview(interviewId),
     queryFn: (signal) => getInterview(interviewId, signal),
-    enabled: Boolean(interviewId) && uiPhase === "idle",
+    enabled:
+      Boolean(interviewId) &&
+      (uiPhase === "idle" || uiPhase === "entering_room"),
     onTerminal: () => {
       void queryClient.invalidateQueries({
         queryKey: intakeQueryKeys.interviews(),
@@ -74,6 +81,7 @@ export function useInterviewRoomSession(interviewId: string) {
   });
 
   const interview = query.data;
+  const interviewStatus = interview?.status;
   const interviewStartedAt = interview?.started_at ?? null;
 
   // Dedicated 1s wrapping-up poller (up to 15s, independent of usePollingResource)
@@ -173,16 +181,29 @@ export function useInterviewRoomSession(interviewId: string) {
   );
 
   const joinMutation = useMutation({
-    mutationFn: async (params: { devices: SavedAudioDevices }) => {
+    mutationFn: async (params: {
+      devices: SavedAudioDevices;
+      enterToken: number;
+    }) => {
       const join = await joinInterview(interviewId, {});
-      return { join, devices: params.devices };
+      return { join, devices: params.devices, enterToken: params.enterToken };
     },
-    onSuccess: ({ join, devices }) => {
+    onSuccess: ({ join, devices, enterToken }) => {
+      if (enterToken !== enterTokenRef.current) {
+        return;
+      }
+      autoJoinTriggeredRef.current = false;
+      setPendingDevices(null);
       setJoinError(null);
       setActionError(null);
       startLiveAttempt(join, devices);
     },
-    onError: async (err) => {
+    onError: async (err, variables) => {
+      if (variables.enterToken !== enterTokenRef.current) {
+        return;
+      }
+      autoJoinTriggeredRef.current = false;
+      setPendingDevices(null);
       if (getApiErrorCode(err) === "INTERVIEW_ALREADY_COMPLETED") {
         setJoinError(null);
         try {
@@ -194,8 +215,69 @@ export function useInterviewRoomSession(interviewId: string) {
         return;
       }
       setJoinError(getApiErrorMessage(err));
+      setUiPhase("idle");
     },
   });
+
+  const { mutate: triggerJoin } = joinMutation;
+
+  const enterRoom = useCallback(
+    (devices: SavedAudioDevices) => {
+      enterTokenRef.current += 1;
+      const enterToken = enterTokenRef.current;
+      setJoinError(null);
+      setActionError(null);
+      setPendingDevices(devices);
+      setUiPhase("entering_room");
+
+      if (
+        interviewStatus === "ready" ||
+        interviewStatus === "in_progress"
+      ) {
+        autoJoinTriggeredRef.current = true;
+        triggerJoin({ devices, enterToken });
+      } else {
+        autoJoinTriggeredRef.current = false;
+      }
+    },
+    [interviewStatus, triggerJoin],
+  );
+
+  const cancelEnteringRoom = useCallback(() => {
+    enterTokenRef.current += 1;
+    autoJoinTriggeredRef.current = false;
+    setPendingDevices(null);
+    setUiPhase("idle");
+  }, []);
+
+  // While on the full-viewport entering screen, auto-join as soon as background
+  // plan generation flips status to ready (or return to idle if failed/completed).
+  useEffect(() => {
+    if (uiPhase !== "entering_room") {
+      return;
+    }
+
+    if (interviewStatus === "failed" || interviewStatus === "completed") {
+      const timer = window.setTimeout(() => {
+        autoJoinTriggeredRef.current = false;
+        setPendingDevices(null);
+        setUiPhase("idle");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (
+      (interviewStatus === "ready" || interviewStatus === "in_progress") &&
+      pendingDevices &&
+      !autoJoinTriggeredRef.current
+    ) {
+      autoJoinTriggeredRef.current = true;
+      triggerJoin({
+        devices: pendingDevices,
+        enterToken: enterTokenRef.current,
+      });
+    }
+  }, [interviewStatus, pendingDevices, triggerJoin, uiPhase]);
 
   const endMutation = useMutation({
     mutationFn: () => endInterview(interviewId),
@@ -360,6 +442,7 @@ export function useInterviewRoomSession(interviewId: string) {
   return {
     query,
     interview,
+    isPreparingInterview: isInProgressStatus(interviewStatus),
     uiPhase,
     setUiPhase,
     liveSession,
@@ -369,6 +452,8 @@ export function useInterviewRoomSession(interviewId: string) {
     setJoinError,
     isRetryingStartup,
     joinMutation,
+    enterRoom,
+    cancelEnteringRoom,
     endMutation,
     retryPlanMutation,
     deleteMutation,

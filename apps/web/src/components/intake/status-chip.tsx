@@ -22,7 +22,7 @@ const STATUS_MAP: Record<string, StatusConfig> = {
     spinning: true,
   },
   generating_plan: {
-    label: "Building plan…",
+    label: "Preparing…",
     color: "accent",
     spinning: true,
   },
@@ -31,7 +31,7 @@ const STATUS_MAP: Record<string, StatusConfig> = {
     color: "success",
   },
   in_progress: {
-    label: "In Progress",
+    label: "In progress",
     color: "accent",
   },
   completed: {

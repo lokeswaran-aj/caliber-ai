@@ -6,7 +6,6 @@ import {
   useLocalParticipant,
   useVoiceAssistant,
 } from "@livekit/components-react";
-import { Chip } from "@heroui/react";
 import { ConnectionState } from "livekit-client";
 import { useEffect, useState } from "react";
 
@@ -24,23 +23,20 @@ function formatTimer(totalSeconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-function getAgentStatusLabel(
-  hasAgent: boolean,
-  agentState: string,
-): string {
+function getAgentStatusLabel(hasAgent: boolean, agentState: string): string {
   if (!hasAgent) {
-    return "Connecting interviewer...";
+    return "Connecting interviewer…";
   }
   switch (agentState) {
     case "speaking":
       return "Speaking";
     case "thinking":
-      return "Thinking";
+      return "Thinking…";
     case "listening":
       return "Listening";
     case "initializing":
     case "connecting":
-      return "Connecting interviewer...";
+      return "Connecting interviewer…";
     default:
       return "Connected";
   }
@@ -61,7 +57,9 @@ export function CallStageCanvas({
 
   useEffect(() => {
     const tick = () => {
-      setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+      setElapsedSec(
+        Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)),
+      );
     };
     tick();
     const id = window.setInterval(tick, 1000);
@@ -86,11 +84,11 @@ export function CallStageCanvas({
       .join("") || "YO";
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex flex-1 flex-col bg-background">
       {/* Minimal call header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-separator bg-surface/80 px-4 py-3 backdrop-blur-sm sm:px-6">
+      <header className="flex h-14 items-center justify-between gap-4 border-b border-separator px-4 sm:px-6">
         <div className="min-w-0">
-          <h1 className="truncate text-sm font-semibold text-foreground sm:text-base">
+          <h1 className="truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
             {roleTitle}
           </h1>
           {companyName ? (
@@ -98,23 +96,27 @@ export function CallStageCanvas({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-3">
-          <Chip
-            color={
-              isConnected ? "success" : isReconnecting ? "warning" : "default"
-            }
-            variant="soft"
-            size="sm"
-          >
+        <div className="flex shrink-0 items-center gap-4">
+          <span className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
+            <span
+              aria-hidden="true"
+              className={`size-2 rounded-full ${
+                isConnected
+                  ? "bg-tomato"
+                  : isReconnecting
+                    ? "bg-warning"
+                    : "bg-muted"
+              }`}
+            />
             {isConnected
               ? "Live"
               : isReconnecting
-                ? "Reconnecting..."
-                : "Connecting..."}
-          </Chip>
+                ? "Reconnecting…"
+                : "Connecting…"}
+          </span>
           <span
             aria-label="Elapsed interview time"
-            className="rounded-full border border-separator bg-surface-secondary/70 px-3 py-1 font-mono text-xs font-medium text-foreground"
+            className="text-sm font-medium tabular-nums text-muted"
           >
             {formatTimer(elapsedSec)}
           </span>
@@ -122,35 +124,53 @@ export function CallStageCanvas({
       </header>
 
       {/* Main studio voice stage */}
-      <div className="relative flex flex-1 flex-col items-center justify-center gap-6 px-4 py-8 sm:px-8">
-        {/* Primary Interviewer Tile */}
+      <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8">
         <section
           aria-label="AI Interviewer"
-          className={`flex w-full max-w-2xl flex-col items-center justify-center rounded-3xl border bg-surface px-6 py-10 shadow-sm transition-all sm:py-14 ${
-            agentState === "speaking"
-              ? "border-accent ring-2 ring-accent/25"
-              : "border-separator"
-          }`}
+          className="flex w-full max-w-md flex-col items-center text-center"
         >
-          <div className="flex size-20 items-center justify-center rounded-full bg-accent/12 text-lg font-semibold tracking-tight text-accent sm:size-24">
-            AI
+          <div
+            className={`flex size-20 items-center justify-center rounded-full border transition-colors sm:size-24 ${
+              agentState === "speaking"
+                ? "border-foreground bg-surface-secondary"
+                : "border-separator bg-background"
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 26"
+              fill="none"
+              className="h-9 w-auto"
+            >
+              <path
+                d="M7.5 15.5 5.5 24M17.5 16l2.2 8"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+              />
+              <path
+                d="M5.6 3.5c.2 4.4.4 7.2 1.2 9 .6 1.3 1.7 1.7 3.2 1.7h8.5"
+                stroke="var(--tomato)"
+                strokeWidth="4.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </div>
 
-          <div className="mt-5 text-center">
-            <p className="text-base font-semibold text-foreground sm:text-lg">
-              Caliber AI Interviewer
-            </p>
-            <p
-              className="mt-1 text-xs font-medium text-muted"
-              role="status"
-              aria-live="polite"
-            >
-              {agentStatusText}
-            </p>
-          </div>
+          <p className="mt-5 text-base font-semibold tracking-tight text-foreground sm:text-lg">
+            Caliber AI Interviewer
+          </p>
+          <p
+            className="mt-1 text-sm text-muted"
+            role="status"
+            aria-live="polite"
+          >
+            {agentStatusText}
+          </p>
 
           <div
-            className="mt-7 flex h-14 w-full max-w-xs items-center justify-center"
+            className="mt-8 flex h-16 w-full max-w-xs items-center justify-center"
             aria-hidden="true"
           >
             {audioTrack ? (
@@ -158,14 +178,14 @@ export function CallStageCanvas({
                 state={agentState}
                 barCount={7}
                 trackRef={audioTrack}
-                className="flex h-12 w-full items-center justify-center gap-1.5 [&_[data-lk-bar]]:w-2 [&_[data-lk-bar]]:rounded-full [&_[data-lk-bar]]:bg-accent/30 [&_[data-lk-highlighted=true]]:bg-accent"
+                className="flex h-14 w-full items-center justify-center gap-2 [&_[data-lk-bar]]:w-2 [&_[data-lk-bar]]:rounded-full [&_[data-lk-bar]]:bg-surface-tertiary [&_[data-lk-highlighted=true]]:bg-foreground"
               />
             ) : (
-              <div className="flex items-center gap-1.5">
+              <div className="flex h-14 items-center gap-2">
                 {[28, 44, 62, 48, 62, 44, 28].map((pct, idx) => (
                   <span
                     key={idx}
-                    className="w-2 animate-pulse rounded-full bg-separator"
+                    className="w-2 rounded-full bg-surface-tertiary"
                     style={{ height: `${pct}%`, minHeight: "10px" }}
                   />
                 ))}
@@ -174,17 +194,13 @@ export function CallStageCanvas({
           </div>
         </section>
 
-        {/* Compact Candidate Self Tile */}
+        {/* Quiet candidate microphone indicator */}
         <section
           aria-label="Your microphone status"
-          className={`flex w-full max-w-2xl items-center justify-between gap-3 rounded-2xl border bg-surface/90 px-4 py-3 transition-all sm:w-auto sm:min-w-[280px] ${
-            isCandidateSpeaking
-              ? "border-accent ring-2 ring-accent/20"
-              : "border-separator"
-          }`}
+          className="mt-12 flex w-full max-w-sm items-center justify-between gap-3 border-t border-separator pt-4"
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-xs font-semibold text-foreground">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-xs font-medium text-foreground">
               {initials}
             </div>
             <div className="min-w-0">
@@ -195,19 +211,23 @@ export function CallStageCanvas({
                 {isMuted
                   ? "Microphone muted"
                   : isCandidateSpeaking
-                    ? "Speaking..."
+                    ? "Speaking…"
                     : "Microphone active"}
               </p>
             </div>
           </div>
 
-          <Chip
-            color={isMuted ? "danger" : isCandidateSpeaking ? "accent" : "default"}
-            variant="soft"
-            size="sm"
+          <span
+            className={`shrink-0 text-xs font-medium ${
+              isMuted
+                ? "text-danger"
+                : isCandidateSpeaking
+                  ? "text-foreground"
+                  : "text-muted"
+            }`}
           >
-            {isMuted ? "Muted" : isCandidateSpeaking ? "Active" : "Live"}
-          </Chip>
+            {isMuted ? "Muted" : isCandidateSpeaking ? "Speaking" : "Ready"}
+          </span>
         </section>
       </div>
     </div>

@@ -1,50 +1,24 @@
 "use client";
 
-import { SignOutButton } from "@/app/dashboard/sign-out-button";
-import { BrandMark } from "@/components/brand-mark";
+import { AppShell } from "@/components/app-shell";
+import { InlineSpinner } from "@/components/inline-spinner";
 import type { InterviewDetail } from "@/lib/intake-api";
-import { Alert, Button, Card, Spinner } from "@heroui/react";
+import { Alert, Button } from "@heroui/react";
 import Link from "next/link";
 
 export function StandardPageShell({
   userEmail,
+  userName,
   children,
 }: {
   userEmail: string;
+  userName?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-10 border-b border-separator bg-surface/90 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-4">
-            <BrandMark href="/dashboard" />
-            <Link
-              href="/dashboard"
-              className="text-sm text-muted transition-colors hover:text-foreground"
-            >
-              Dashboard
-            </Link>
-            <Link
-              href="/interviews/new"
-              className="text-sm text-muted transition-colors hover:text-foreground"
-            >
-              New Interview
-            </Link>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-muted sm:inline">
-              {userEmail}
-            </span>
-            <SignOutButton />
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
-        {children}
-      </main>
-    </div>
+    <AppShell user={{ name: userName || userEmail, email: userEmail }}>
+      {children}
+    </AppShell>
   );
 }
 
@@ -54,23 +28,17 @@ export function CheckingOrWrappingView({
   mode: "checking_disconnect" | "wrapping_up";
 }) {
   return (
-    <Card className="mx-auto w-full max-w-xl">
-      <Card.Content className="space-y-4 py-10 text-center">
-        <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-accent/10 text-accent">
-          <Spinner size="md" color="current" />
-        </div>
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold text-foreground">
-            {mode === "wrapping_up"
-              ? "Wrapping up your interview..."
-              : "Checking interview status..."}
-          </h2>
-          <p className="mx-auto max-w-md text-sm text-muted">
-            Confirming room closure and updating your interview status.
-          </p>
-        </div>
-      </Card.Content>
-    </Card>
+    <div role="status" className="max-w-xl space-y-3 py-6">
+      <InlineSpinner className="size-5 text-foreground" />
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">
+        {mode === "wrapping_up"
+          ? "Wrapping up your interview…"
+          : "Checking interview status…"}
+      </h2>
+      <p className="text-sm text-muted">
+        Confirming room closure and updating your interview status.
+      </p>
+    </div>
   );
 }
 
@@ -80,26 +48,28 @@ export function DuplicateTabView({
   onCheckStatus: () => void;
 }) {
   return (
-    <Card className="mx-auto w-full max-w-xl">
-      <Card.Header>
-        <Card.Title>Interview Open in Another Tab</Card.Title>
-        <Card.Description>
+    <div className="max-w-xl space-y-4 py-4">
+      <div className="space-y-1.5">
+        <h2 className="text-lg font-semibold tracking-tight text-foreground">
+          Interview open in another tab
+        </h2>
+        <p className="text-sm leading-relaxed text-muted">
           This session disconnected here because you joined the same interview
           from another tab or browser window.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onPress={onCheckStatus}>
-          Check Status / Rejoin Here
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-4 pt-1">
+        <Button variant="primary" size="md" onPress={onCheckStatus}>
+          Check status and rejoin here
         </Button>
         <Link
           href="/dashboard"
-          className="text-sm font-medium text-muted underline-offset-4 hover:text-foreground hover:underline"
+          className="keyboard-focus text-link rounded-sm text-sm font-medium text-muted hover:text-foreground"
         >
-          Back to Dashboard
+          Back to dashboard
         </Link>
-      </Card.Content>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -109,27 +79,28 @@ export function StartFailedView({
   onReturnToLobby: () => void;
 }) {
   return (
-    <Card className="mx-auto w-full max-w-xl">
-      <Card.Header>
-        <Card.Title>Couldn&apos;t Start the Interview</Card.Title>
-        <Card.Description>
-          The voice interviewer didn&apos;t connect in time or the room closed
-          before starting. Your interview is still ready and has not been used
-          up.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onPress={onReturnToLobby}>
-          Return to Lobby &amp; Try Again
+    <div className="max-w-xl space-y-4 py-4">
+      <div className="space-y-1.5">
+        <h2 className="text-lg font-semibold tracking-tight text-foreground">
+          Couldn’t start the interview
+        </h2>
+        <p className="text-sm leading-relaxed text-muted">
+          The voice interviewer didn’t connect in time or the room closed before
+          starting. Your interview is still ready and has not been used up.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-4 pt-1">
+        <Button variant="primary" size="md" onPress={onReturnToLobby}>
+          Return to lobby and try again
         </Button>
         <Link
           href="/dashboard"
-          className="text-sm font-medium text-muted underline-offset-4 hover:text-foreground hover:underline"
+          className="keyboard-focus text-link rounded-sm text-sm font-medium text-muted hover:text-foreground"
         >
-          Back to Dashboard
+          Back to dashboard
         </Link>
-      </Card.Content>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -143,34 +114,28 @@ export function PreparingView({
   onRefetch: () => void;
 }) {
   return (
-    <Card>
-      <Card.Content className="space-y-4 py-8 text-center">
-        <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-accent/10 text-accent">
-          <Spinner size="md" color="current" />
+    <div role="status" className="max-w-xl space-y-3 py-6">
+      <InlineSpinner className="size-5 text-foreground" />
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">
+        {pollingTimedOut
+          ? "Preparation is taking longer than expected"
+          : status === "queued"
+            ? "Queued to prepare your interview…"
+            : "Preparing your personalized interviewer…"}
+      </h2>
+      <p className="text-sm leading-relaxed text-muted">
+        {pollingTimedOut
+          ? "Auto-refresh paused after 3 minutes. Check again to see if your room is ready."
+          : "Caliber is reviewing your resume and the role requirements so every question is tailored to your background. This page updates by itself."}
+      </p>
+      {pollingTimedOut ? (
+        <div className="pt-2">
+          <Button size="sm" variant="secondary" onPress={onRefetch}>
+            Check status now
+          </Button>
         </div>
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold text-foreground">
-            {pollingTimedOut
-              ? "Preparation is taking longer than expected"
-              : status === "queued"
-                ? "Queued to prepare your interview..."
-                : "Preparing your personalized interviewer..."}
-          </h2>
-          <p className="mx-auto max-w-md text-sm text-muted">
-            {pollingTimedOut
-              ? "Auto-refresh paused after 3 minutes. Click below to check if your room is ready."
-              : "Your AI interviewer is reviewing your resume and the role requirements so every question is tailored to your background."}
-          </p>
-        </div>
-        {pollingTimedOut ? (
-          <div>
-            <Button size="sm" variant="secondary" onPress={onRefetch}>
-              Check status now
-            </Button>
-          </div>
-        ) : null}
-      </Card.Content>
-    </Card>
+      ) : null}
+    </div>
   );
 }
 
@@ -186,42 +151,40 @@ export function PlanFailedView({
   onRetry: () => void;
 }) {
   return (
-    <Card>
-      <Card.Content className="space-y-4 py-6">
-        <Alert status="danger" role="alert">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>Interview preparation failed</Alert.Title>
-            <Alert.Description>
-              {errorMessage ??
-                "We couldn't prepare your interview right now. Please try again."}
-            </Alert.Description>
-          </Alert.Content>
-        </Alert>
-        <div className="flex flex-wrap items-center gap-3">
-          {canRetry ? (
-            <Button
-              variant="primary"
-              size="sm"
-              isPending={isRetrying}
-              onPress={onRetry}
-            >
-              {({ isPending }) => (
-                <>
-                  {isPending ? <Spinner color="current" size="sm" /> : null}
-                  {isPending ? "Retrying..." : "Retry Preparation"}
-                </>
-              )}
-            </Button>
-          ) : null}
-          <Link
-            href="/interviews/new"
-            className="text-sm font-medium text-muted underline-offset-4 hover:text-foreground hover:underline"
+    <div className="max-w-xl space-y-4">
+      <Alert status="danger" role="alert">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>Interview preparation failed</Alert.Title>
+          <Alert.Description>
+            {errorMessage ??
+              "We couldn't prepare your interview right now. Please try again."}
+          </Alert.Description>
+        </Alert.Content>
+      </Alert>
+      <div className="flex flex-wrap items-center gap-4">
+        {canRetry ? (
+          <Button
+            variant="primary"
+            size="sm"
+            isPending={isRetrying}
+            onPress={onRetry}
           >
-            Choose a different Resume or Job Description &rarr;
-          </Link>
-        </div>
-      </Card.Content>
-    </Card>
+            {({ isPending }) => (
+              <>
+                {isPending ? <InlineSpinner /> : null}
+                {isPending ? "Retrying…" : "Retry preparation"}
+              </>
+            )}
+          </Button>
+        ) : null}
+        <Link
+          href="/interviews/new/resume"
+          className="keyboard-focus text-link rounded-sm text-sm font-medium text-muted hover:text-foreground"
+        >
+          Choose a different resume or job description
+        </Link>
+      </div>
+    </div>
   );
 }

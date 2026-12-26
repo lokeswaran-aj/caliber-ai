@@ -1,8 +1,11 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import { SetupSteps } from "@/components/intake/setup-steps";
 import { StatusChip } from "@/components/intake/status-chip";
+import { getApiErrorMessage } from "@/lib/api-client";
 import {
+  createInterview,
   getJobDescription,
   getListPollInterval,
   getResume,
@@ -11,14 +14,14 @@ import {
   listResumes,
   resolveEffectiveSelectionId,
 } from "@/lib/intake-api";
-import { Button } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { Alert, Button } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { JdSection } from "./jd-section";
 
-/** Topic counts match what the planner aims for at each length. */
+/** Topic counts match what the interviewer covers at each length. */
 const DURATION_OPTIONS = [
   { minutes: 15, topics: 3 },
   { minutes: 20, topics: 4 },
@@ -37,11 +40,13 @@ export function InterviewSetupClient({
   initialDuration = 15,
 }: InterviewSetupClientProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const [selectedJdId, setSelectedJdId] = useState<string | null>(initialJdId);
   const [targetDurationMin, setTargetDurationMin] =
     useState<number>(initialDuration);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const resumesQuery = useQuery({
     queryKey: intakeQueryKeys.resumes(),
@@ -94,6 +99,30 @@ export function InterviewSetupClient({
     effectiveResume && effectiveJd && isResumeReady && isJdReady,
   );
 
+  const createInterviewMutation = useMutation({
+    mutationFn: () => {
+      if (!effectiveResume || !effectiveJd) {
+        throw new Error("Select a ready resume and job description first.");
+      }
+      return createInterview({
+        resume_id: effectiveResume.id,
+        job_description_id: effectiveJd.id,
+        target_duration_min: targetDurationMin,
+      });
+    },
+    onSuccess: (created) => {
+      setCreateError(null);
+      queryClient.setQueryData(intakeQueryKeys.interview(created.id), created);
+      void queryClient.invalidateQueries({
+        queryKey: intakeQueryKeys.interviews(),
+      });
+      router.push(`/interviews/${created.id}`);
+    },
+    onError: (err) => {
+      setCreateError(getApiErrorMessage(err));
+    },
+  });
+
   const topicCount =
     DURATION_OPTIONS.find((option) => option.minutes === targetDurationMin)
       ?.topics ?? DURATION_OPTIONS[0].topics;
@@ -122,18 +151,6 @@ export function InterviewSetupClient({
       setTargetDurationMin(DURATION_OPTIONS[nextIndex].minutes);
       radioRefs.current[nextIndex]?.focus();
     }
-  };
-
-  const handleNext = () => {
-    if (!effectiveResume || !effectiveJd || !canContinue) {
-      return;
-    }
-    const params = new URLSearchParams({
-      resumeId: effectiveResume.id,
-      jdId: effectiveJd.id,
-      duration: String(targetDurationMin),
-    });
-    router.push(`/interviews/new/audio-check?${params.toString()}`);
   };
 
   return (
@@ -167,7 +184,10 @@ export function InterviewSetupClient({
 
       <JdSection
         selectedJdId={effectiveJdId}
-        onSelectJd={(id) => setSelectedJdId(id)}
+        onSelectJd={(id) => {
+          setCreateError(null);
+          setSelectedJdId(id);
+        }}
       />
 
       <section
@@ -181,7 +201,7 @@ export function InterviewSetupClient({
           Interview length
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Choose how long you want this practice round to run.
+          Choose how long you want this voice round to run.
         </p>
 
         <div
@@ -219,6 +239,16 @@ export function InterviewSetupClient({
         </div>
       </section>
 
+      {createError ? (
+        <Alert status="danger" role="alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Could not prepare your interview</Alert.Title>
+            <Alert.Description>{createError}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+
       <div className="flex flex-col-reverse gap-3 border-t border-separator pt-5 sm:flex-row sm:items-center sm:justify-between">
         <Link
           href="/interviews/new/resume"
@@ -244,12 +274,21 @@ export function InterviewSetupClient({
         <Button
           variant="primary"
           size="md"
-          isDisabled={!canContinue}
-          onPress={handleNext}
+          isPending={createInterviewMutation.isPending}
+          isDisabled={!canContinue || createInterviewMutation.isPending}
+          onPress={() => {
+            setCreateError(null);
+            createInterviewMutation.mutate();
+          }}
           aria-describedby={canContinue ? undefined : "job-continue-hint"}
           className="font-medium"
         >
-          Next: Test mic &amp; speaker
+          {({ isPending }) => (
+            <>
+              {isPending ? <InlineSpinner /> : null}
+              {isPending ? "Preparing interview…" : "Next: Mic & speaker check"}
+            </>
+          )}
         </Button>
       </div>
 
@@ -257,7 +296,7 @@ export function InterviewSetupClient({
         <p id="job-continue-hint" className="text-xs text-muted">
           {!isResumeReady
             ? "Go back and pick a ready resume first."
-            : "Add or select a ready job description before testing your audio."}
+            : "Add or select a ready job description before continuing."}
         </p>
       ) : null}
     </div>

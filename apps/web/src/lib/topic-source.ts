@@ -1,4 +1,7 @@
-import type { TopicCategory } from "@/lib/intake-api";
+export type TopicCategory =
+  | "resume_deep_dive"
+  | "jd_technical"
+  | "memory_probe";
 
 export interface TopicSource {
   label: string;

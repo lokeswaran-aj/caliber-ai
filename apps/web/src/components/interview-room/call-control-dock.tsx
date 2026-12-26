@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import {
   loadSavedAudioDevices,
   saveAudioDevices,
@@ -7,7 +8,7 @@ import {
   type AudioDeviceOption,
 } from "@/hooks/use-audio-devices";
 import { useLocalParticipant, useRoomContext } from "@livekit/components-react";
-import { AlertDialog, Button, Popover, Spinner } from "@heroui/react";
+import { AlertDialog, Button, Popover } from "@heroui/react";
 import { useCallback, useEffect, useState } from "react";
 import { AudioDeviceSelect } from "./audio-device-select";
 
@@ -142,12 +143,13 @@ export function CallControlDock({
   };
 
   return (
-    <footer className="relative border-t border-separator bg-surface/90 px-4 py-3.5 backdrop-blur-sm">
+    <footer className="relative border-t border-separator bg-background px-4 py-3.5">
       <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2.5 sm:gap-3">
         <Button
           variant={isMuted ? "danger" : "secondary"}
           aria-pressed={isMuted}
           onPress={() => void toggleMute()}
+          className="font-medium"
         >
           {isMuted ? "Unmute (M)" : "Mute (M)"}
         </Button>
@@ -161,18 +163,20 @@ export function CallControlDock({
             }
           }}
         >
-          <Button variant="secondary">Audio</Button>
+          <Button variant="secondary" className="font-medium">
+            Audio
+          </Button>
           <Popover.Content placement="top" offset={10} className="w-72">
-            <Popover.Dialog className="space-y-3 p-4">
+            <Popover.Dialog className="dashboard-font space-y-3 p-4">
               <Popover.Heading className="text-sm font-semibold text-foreground">
-                Audio Devices
+                Audio devices
               </Popover.Heading>
               <div className="space-y-3">
                 <AudioDeviceSelect
                   label="Microphone"
                   value={activeMicId}
                   options={microphones}
-                  emptyLabel="Default microphone"
+                  emptyLabel="System default microphone"
                   compact
                   onChange={(id) => void handleSwitchMic(id)}
                 />
@@ -182,7 +186,7 @@ export function CallControlDock({
                     label="Speaker"
                     value={activeSpeakerId}
                     options={speakers}
-                    emptyLabel="Default speaker"
+                    emptyLabel="System default speaker"
                     compact
                     onChange={(id) => void handleSwitchSpeaker(id)}
                   />
@@ -202,22 +206,28 @@ export function CallControlDock({
           variant={showCaptions ? "primary" : "secondary"}
           aria-pressed={showCaptions}
           onPress={onToggleCaptions}
+          className="font-medium"
         >
-          CC
+          Captions
         </Button>
 
         <AlertDialog>
-          <Button variant="danger" isPending={isEnding} isDisabled={isEnding}>
+          <Button
+            variant="danger"
+            isPending={isEnding}
+            isDisabled={isEnding}
+            className="font-medium"
+          >
             {({ isPending }) => (
               <>
-                {isPending ? <Spinner color="current" size="sm" /> : null}
-                End Interview
+                {isPending ? <InlineSpinner /> : null}
+                End interview
               </>
             )}
           </Button>
           <AlertDialog.Backdrop>
             <AlertDialog.Container>
-              <AlertDialog.Dialog className="sm:max-w-[420px]">
+              <AlertDialog.Dialog className="dashboard-font sm:max-w-[420px]">
                 <AlertDialog.CloseTrigger />
                 <AlertDialog.Header>
                   <AlertDialog.Icon status="danger" />
@@ -231,14 +241,14 @@ export function CallControlDock({
                 </AlertDialog.Body>
                 <AlertDialog.Footer>
                   <Button slot="close" variant="tertiary">
-                    Keep Going
+                    Keep going
                   </Button>
                   <Button
                     slot="close"
                     variant="danger"
                     onPress={onConfirmEnd}
                   >
-                    End Interview
+                    End interview
                   </Button>
                 </AlertDialog.Footer>
               </AlertDialog.Dialog>

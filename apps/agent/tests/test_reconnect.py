@@ -465,6 +465,7 @@ async def test_web_session_post_started_exception_still_posts_ended_and_deletes_
     api_client.fetch_interview_context = AsyncMock(return_value=sample_brief)
     api_client.mark_interview_started = AsyncMock(return_value={"status": "in_progress"})
     api_client.notify_interview_ended = AsyncMock(return_value=True)
+    api_client.complete_interview = AsyncMock(return_value=True)
 
     created_sessions: list[_FakeSession] = []
 
@@ -508,7 +509,13 @@ async def test_web_session_happy_path_disables_session_host_and_posts_ended_befo
         call_order.append("notify_ended")
         return True
 
+    async def _record_complete(*_args, **_kwargs):
+        call_order.append("complete_interview")
+        return True
+
     api_client.notify_interview_ended = AsyncMock(side_effect=_record_ended)
+    api_client.upload_interview_recording = AsyncMock(return_value=True)
+    api_client.complete_interview = AsyncMock(side_effect=_record_complete)
 
     created: list[_FakeSession] = []
 
@@ -554,7 +561,7 @@ async def test_web_session_happy_path_disables_session_host_and_posts_ended_befo
     # Simulate LiveKit calling on_session_end with primary_session present.
     type(ctx).primary_session = property(lambda _self: sess)
     await server_mod.on_session_end(ctx)
-    assert call_order == ["notify_ended", "export_recording"]
+    assert call_order == ["notify_ended", "export_recording", "complete_interview"]
 
 
 async def test_web_session_candidate_timeout_started_restart_and_ended_retry(
@@ -609,6 +616,7 @@ async def test_web_session_candidate_timeout_started_restart_and_ended_retry(
     api_3.fetch_interview_context = AsyncMock(return_value=sample_brief)
     api_3.mark_interview_started = AsyncMock(return_value={"status": "in_progress"})
     api_3.notify_interview_ended = AsyncMock(side_effect=[False, True])
+    api_3.complete_interview = AsyncMock(return_value=True)
 
     def _boom_factory(_s, st):
         sess = _FakeSession(st)
@@ -654,3 +662,131 @@ async def test_web_session_started_non_409_error_deletes_room_without_posting_en
     api_client.notify_interview_ended.assert_not_awaited()
     ctx.delete_room.assert_awaited_once()
     ctx.shutdown.assert_called_once_with(reason="started_handshake_failed")
+
+
+async def test_web_session_posts_complete_before_audio_upload_and_deletes_run_dir_even_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
+    tmp_path: Path,
+) -> None:
+    call_order: list[str] = []
+    run_dir = tmp_path / "web_20261227_AJ_order"
+    run_dir.mkdir(parents=True)
+    export_json = run_dir / "session_export.json"
+    audio_file = run_dir / "recording.mp3"
+    export_json.write_text('{"candidate_name": "PII"}', encoding="utf-8")
+    audio_file.write_bytes(b"ID3audio")
+
+    api_client = MagicMock()
+    api_client.fetch_interview_context = AsyncMock(return_value=sample_brief)
+    api_client.mark_interview_started = AsyncMock(return_value={"status": "in_progress"})
+    api_client.notify_interview_ended = AsyncMock(return_value=True)
+    api_client.complete_interview = AsyncMock(return_value=True)
+
+    async def _complete(*_args, **_kwargs):
+        call_order.append("complete")
+        return True
+
+    async def _upload(*_args, **_kwargs):
+        call_order.append("upload")
+        return False  # Even on failed upload, PII files on disk must be removed.
+
+    api_client.complete_interview = AsyncMock(side_effect=_complete)
+    api_client.upload_interview_recording = AsyncMock(side_effect=_upload)
+
+    created: list[_FakeSession] = []
+    _patch_server_deps(
+        monkeypatch,
+        api_client=api_client,
+        session_factory=lambda _s, st: (
+            created.append(_FakeSession(st)) or created[-1],
+            MagicMock(),
+        ),
+    )
+    monkeypatch.setattr(
+        server_mod,
+        "export_session_recording",
+        lambda **_kwargs: SimpleNamespace(
+            export_json_path=export_json,
+            audio_file_path=audio_file,
+            payload={"turns": [], "duration_sec": 30.0},
+        ),
+    )
+
+    room = _FakeRoom(remote_participants={"cand-1": SimpleNamespace(identity="cand-1")})
+    ctx = _make_ctx(
+        job_id="AJ_order",
+        room=room,
+        metadata={"interview_id": "iv-order", "candidate_user_id": "cand-1"},
+    )
+    await server_mod.interview_session(ctx)
+    type(ctx).primary_session = property(lambda _self: created[0])
+
+    await server_mod.on_session_end(ctx)
+    assert call_order == ["complete", "upload"]
+    assert not run_dir.exists()
+
+
+async def test_web_session_export_exception_still_attempts_complete_and_sweeps_stale_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_brief: InterviewBrief,
+    tmp_path: Path,
+) -> None:
+    import os
+
+    stale_web_dir = tmp_path / "web_old_run"
+    stale_web_dir.mkdir()
+    (stale_web_dir / "session_export.json").write_text("{}", encoding="utf-8")
+    old_mtime = 1_000_000.0
+    os.utime(stale_web_dir, (old_mtime, old_mtime))
+
+    standalone_dir = tmp_path / "20261227_local_console"
+    standalone_dir.mkdir()
+    os.utime(standalone_dir, (old_mtime, old_mtime))
+
+    api_client = MagicMock()
+    api_client.fetch_interview_context = AsyncMock(return_value=sample_brief)
+    api_client.mark_interview_started = AsyncMock(return_value={"status": "in_progress"})
+    api_client.notify_interview_ended = AsyncMock(return_value=True)
+    api_client.complete_interview = AsyncMock(return_value=True)
+    api_client.complete_interview = AsyncMock(return_value=True)
+    api_client.upload_interview_recording = AsyncMock(return_value=True)
+
+    created: list[_FakeSession] = []
+    monkeypatch.setattr(
+        server_mod,
+        "get_settings",
+        lambda: AgentSettings(
+            _env_file=None,
+            sarvam_api_key="test-key",
+            api_base_url="http://api.test",
+            internal_api_secret="sec-123",
+            runs_dir=str(tmp_path),
+        ),
+    )
+    monkeypatch.setattr(server_mod, "_build_api_client", lambda _settings: api_client)
+    monkeypatch.setattr(
+        server_mod,
+        "build_voice_session",
+        lambda _s, st: (created.append(_FakeSession(st)) or created[-1], MagicMock()),
+    )
+
+    def _boom_export(**_kwargs):
+        raise RuntimeError("disk full during transcode")
+
+    monkeypatch.setattr(server_mod, "export_session_recording", _boom_export)
+
+    room = _FakeRoom(remote_participants={"cand-1": SimpleNamespace(identity="cand-1")})
+    ctx = _make_ctx(
+        job_id="AJ_export_err",
+        room=room,
+        metadata={"interview_id": "iv-export-err", "candidate_user_id": "cand-1"},
+    )
+    await server_mod.interview_session(ctx)
+    type(ctx).primary_session = property(lambda _self: created[0])
+
+    await server_mod.on_session_end(ctx)
+    # Even though export failed, /complete was still called with fallback payload!
+    api_client.complete_interview.assert_awaited_once()
+    assert not stale_web_dir.exists()
+    assert standalone_dir.exists()

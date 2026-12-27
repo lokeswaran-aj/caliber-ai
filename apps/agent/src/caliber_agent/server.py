@@ -6,8 +6,12 @@ import asyncio
 import json
 import logging
 import re
+import shutil
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from livekit.agents import (
@@ -39,6 +43,8 @@ from caliber_shared.schemas.brief import sanitize_stt_keyterms
 logger = logging.getLogger("caliber_agent")
 
 CANDIDATE_JOIN_TIMEOUT_SECONDS = 45.0
+STALE_WEB_RUN_MAX_AGE_SECONDS = 24 * 60 * 60
+_WEB_RUN_DIR_PREFIX = "web_"
 
 
 @dataclass
@@ -175,14 +181,79 @@ async def _attach_local_recorder(
     _LOCAL_RECORDERS[session.userdata.session_id] = recorder
 
 
-def _build_session_id(ctx: JobContext) -> str:
+def _build_session_id(ctx: JobContext, *, web: bool = False) -> str:
     """Create a chronologically sortable, filesystem-safe session ID for local exports."""
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     raw_job_id = (ctx.job.id or "").strip()
     safe_suffix = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw_job_id).strip("-")
     if not safe_suffix:
         safe_suffix = uuid4().hex[:8]
-    return f"{stamp}_{safe_suffix}"
+    prefix = _WEB_RUN_DIR_PREFIX if web else ""
+    return f"{prefix}{stamp}_{safe_suffix}"
+
+
+def _sweep_stale_web_runs(
+    runs_dir: Path,
+    *,
+    max_age_sec: float = STALE_WEB_RUN_MAX_AGE_SECONDS,
+) -> int:
+    """Delete leftover web run directories (transcript/audio PII) older than ``max_age_sec``."""
+    if not runs_dir.is_dir():
+        return 0
+    cutoff = time.time() - max_age_sec
+    removed = 0
+    try:
+        for entry in runs_dir.iterdir():
+            if not entry.is_dir() or not entry.name.startswith(_WEB_RUN_DIR_PREFIX):
+                continue
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+            except OSError:
+                continue
+    except OSError:
+        return removed
+    return removed
+
+
+def _build_fallback_completion_payload(
+    *,
+    tracker: WebJobTracker,
+    state: InterviewState | None,
+) -> dict[str, Any]:
+    """Build a minimal completion payload from in-memory state when export fails."""
+    if state is None:
+        return {
+            "room_name": tracker.room_name,
+            "duration_sec": None,
+            "final_phase": None,
+            "completed": False,
+            "topic_summaries": {},
+            "events": [],
+            "turns": [],
+        }
+    origin = state.started_at
+    duration_sec = round(max(0.0, state.clock() - origin), 3)
+    return {
+        "session_id": state.session_id,
+        "room_name": tracker.room_name,
+        "duration_sec": duration_sec,
+        "final_phase": state.phase,
+        "completed": state.phase == "wrap_up",
+        "topic_summaries": dict(state.topic_summaries),
+        "events": [
+            {
+                "event_type": ev.event_type,
+                "phase": ev.phase,
+                "topic_id": ev.topic_id,
+                "offset_sec": round(max(0.0, ev.timestamp - origin), 3),
+                "summary": ev.summary,
+            }
+            for ev in state.events
+        ],
+        "turns": [],
+    }
 
 
 def _resolve_tts_speaker(settings: AgentSettings) -> str:
@@ -256,9 +327,10 @@ def build_voice_session(
 
 
 async def on_session_end(ctx: JobContext) -> None:
-    """Notify FastAPI ``/ended`` first (for web calls), then export local audio & transcript."""
+    """Notify ``/ended``, export safely, post ``/complete`` before audio, and clean disk PII."""
     settings = get_settings()
     tracker = _ACTIVE_WEB_JOBS.pop(_job_tracker_key(ctx), None)
+    runs_dir = settings.resolved_runs_dir()
 
     # Notify FastAPI BEFORE slow local MP3 downmix and independently of ctx.primary_session.
     if tracker is not None and tracker.started_confirmed and not tracker.ended_notified:
@@ -276,45 +348,117 @@ async def on_session_end(ctx: JobContext) -> None:
             final_phase=final_phase,
         )
 
+    session: AgentSession[Any] | None = None
     try:
         session = ctx.primary_session
     except RuntimeError:
-        logger.warning("Session ended before primary AgentSession started; skipping export.")
-        return
+        logger.warning("Session ended before primary AgentSession started; skipping full export.")
 
-    state = session.userdata
-    if not isinstance(state, InterviewState):
-        logger.warning("Session userdata is not InterviewState; skipping export.")
-        return
+    state: InterviewState | None = (
+        session.userdata
+        if (session is not None and isinstance(session.userdata, InterviewState))
+        else (tracker.state if tracker is not None else None)
+    )
 
-    recorder = _LOCAL_RECORDERS.pop(state.session_id, None)
+    recorder = _LOCAL_RECORDERS.pop(state.session_id, None) if state is not None else None
+    raw_recorder_path: Path | None = None
     if recorder is not None:
-        await recorder.aclose()
+        raw_recorder_path = Path(recorder.output_path) if recorder.output_path else None
+        try:
+            await recorder.aclose()
+        except Exception as exc:
+            logger.warning("Recorder aclose() failed during session end: %s", exc)
 
-    report = ctx.make_session_report(session)
-    if recorder is not None and report.audio_recording_path is None:
-        report.audio_recording_path = recorder.output_path
-        report.audio_recording_started_at = recorder.recording_started_at
-        if recorder.recording_started_at is not None:
-            report.duration = report.timestamp - recorder.recording_started_at
+    export_result = None
+    if session is not None and state is not None:
+        try:
+            report = ctx.make_session_report(session)
+            if recorder is not None and report.audio_recording_path is None:
+                report.audio_recording_path = recorder.output_path
+                report.audio_recording_started_at = recorder.recording_started_at
+                if recorder.recording_started_at is not None:
+                    report.duration = report.timestamp - recorder.recording_started_at
 
-    result = await asyncio.to_thread(
-        export_session_recording,
-        report=report,
-        state=state,
-        runs_dir=settings.resolved_runs_dir(),
-    )
-    logger.info(
-        "Interview session exported",
-        extra={
-            "session_id": state.session_id,
-            "interview_id": state.interview_id,
-            "export_json": str(result.export_json_path),
-            "audio_file": (str(result.audio_file_path) if result.audio_file_path else None),
-            "turn_count": len(result.payload["turns"]),
-            "duration_sec": result.payload["duration_sec"],
-        },
-    )
+            export_result = await asyncio.to_thread(
+                export_session_recording,
+                report=report,
+                state=state,
+                runs_dir=runs_dir,
+            )
+            logger.info(
+                "Interview session exported",
+                extra={
+                    "session_id": state.session_id,
+                    "interview_id": state.interview_id,
+                    "export_json": str(export_result.export_json_path),
+                    "audio_file": (
+                        str(export_result.audio_file_path)
+                        if export_result.audio_file_path
+                        else None
+                    ),
+                    "turn_count": len(export_result.payload["turns"]),
+                    "duration_sec": export_result.payload["duration_sec"],
+                },
+            )
+        except Exception as exc:
+            logger.exception(
+                "Session export failed for session %s; falling back to minimal handoff: %s",
+                state.session_id,
+                exc,
+            )
+
+    # For live web interviews, ALWAYS send /complete FIRST (fast JSON) before streaming the
+    # larger recording upload, and delete all local PII files after handoff.
+    if tracker is not None and tracker.started_confirmed:
+        api_client = _build_api_client(settings)
+        completion_payload = (
+            export_result.payload
+            if export_result is not None
+            else _build_fallback_completion_payload(tracker=tracker, state=state)
+        )
+        completed_ok = await api_client.complete_interview(
+            tracker.interview_id,
+            payload=completion_payload,
+            reason=tracker.close_reason,
+            room_name=tracker.room_name,
+        )
+        audio_uploaded = False
+        if export_result is not None and export_result.audio_file_path is not None:
+            audio_uploaded = await api_client.upload_interview_recording(
+                tracker.interview_id,
+                export_result.audio_file_path,
+                room_name=tracker.room_name,
+            )
+        logger.info(
+            "Web interview post-call handoff finished",
+            extra={
+                "interview_id": tracker.interview_id,
+                "completed_ok": completed_ok,
+                "audio_uploaded": audio_uploaded,
+                "turn_count": len(completion_payload.get("turns") or []),
+            },
+        )
+
+        # Delete the entire web run directory (transcript + audio) and raw recorder file so no
+        # candidate PII persists on the agent's local disk after handoff.
+        if export_result is not None:
+            await asyncio.to_thread(
+                shutil.rmtree,
+                export_result.export_json_path.parent,
+                True,
+            )
+        elif state is not None and state.session_id.startswith(_WEB_RUN_DIR_PREFIX):
+            await asyncio.to_thread(
+                shutil.rmtree,
+                runs_dir / state.session_id,
+                True,
+            )
+        if raw_recorder_path is not None:
+            try:
+                raw_recorder_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        await asyncio.to_thread(_sweep_stale_web_runs, runs_dir)
 
 
 async def _run_standalone_session(ctx: JobContext, settings: AgentSettings) -> None:
@@ -406,7 +550,7 @@ async def _run_web_interview_session(
 
     # 2. Pre-build InterviewState, AgentSession, tts.prewarm(), and attach handlers BEFORE /started.
     try:
-        session_id = _build_session_id(ctx)
+        session_id = _build_session_id(ctx, web=True)
         state = InterviewState(brief=brief, session_id=session_id, interview_id=interview_id)
         tracker.state = state
         session, tts = build_voice_session(settings, state)

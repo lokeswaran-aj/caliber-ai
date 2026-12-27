@@ -18,8 +18,10 @@ from caliber_api.errors import APIError
 from caliber_api.models import (
     DocumentStatus,
     Interview,
+    InterviewReport,
     InterviewStatus,
     JobDescription,
+    ReportStatus,
     Resume,
     utcnow,
 )
@@ -144,8 +146,20 @@ async def enforce_active_job_limit(
         )
         .scalar_subquery()
     )
+    report_count_sq = (
+        select(func.count())
+        .select_from(InterviewReport)
+        .join(Interview, Interview.id == InterviewReport.interview_id)
+        .where(
+            Interview.user_id == user_id,
+            InterviewReport.status.in_([ReportStatus.PENDING.value, ReportStatus.GENERATING.value]),
+        )
+        .scalar_subquery()
+    )
 
-    total_active = await session.scalar(select(resume_count_sq + jd_count_sq + interview_count_sq))
+    total_active = await session.scalar(
+        select(resume_count_sq + jd_count_sq + interview_count_sq + report_count_sq)
+    )
     if int(total_active or 0) >= limit:
         raise APIError(
             status_code=429,

@@ -56,6 +56,13 @@ resource "google_storage_bucket_iam_member" "api_uploads" {
   member = "serviceAccount:${google_service_account.api.email}"
 }
 
+# Allow Cloud Run API service account to mint V4 GCS signed upload URLs via IAM signBlob.
+resource "google_service_account_iam_member" "api_self_sign_blob" {
+  service_account_id = google_service_account.api.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.api.email}"
+}
+
 resource "google_storage_bucket_iam_member" "worker_uploads" {
   bucket = google_storage_bucket.uploads.name
   role   = "roles/storage.objectAdmin"

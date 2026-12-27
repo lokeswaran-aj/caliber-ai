@@ -1,4 +1,4 @@
-# --- GCS Bucket for Resume & Job Description PDF Uploads ---
+# --- GCS Bucket for Resume/JD PDFs and Private Interview Voice Recordings ---
 
 resource "google_storage_bucket" "uploads" {
   project                     = var.project_id
@@ -6,8 +6,9 @@ resource "google_storage_bucket" "uploads" {
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  force_destroy               = true
-  labels                      = local.labels
+  # Protect production voice recordings from accidental bucket destruction.
+  force_destroy = var.environment != "prod"
+  labels        = local.labels
 
   lifecycle_rule {
     condition {
@@ -15,6 +16,17 @@ resource "google_storage_bucket" "uploads" {
     }
     action {
       type = "AbortIncompleteMultipartUpload"
+    }
+  }
+
+  # Expire unreferenced or aged voice recordings under recordings/ after 90 days (DPDP retention).
+  lifecycle_rule {
+    condition {
+      age            = 90
+      matches_prefix = ["recordings/"]
+    }
+    action {
+      type = "Delete"
     }
   }
 

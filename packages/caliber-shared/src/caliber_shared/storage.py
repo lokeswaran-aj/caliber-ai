@@ -13,10 +13,15 @@ Key design invariants:
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Literal
+from urllib.parse import quote
 
 from google.api_core.exceptions import Conflict, GoogleAPICallError, NotFound
 from google.auth.credentials import AnonymousCredentials
 from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.cloud import storage
 from requests.exceptions import RequestException
 
@@ -27,6 +32,16 @@ class StorageError(RuntimeError):
 
 class ObjectNotFoundError(StorageError):
     """Raised when attempting to read an object key that does not exist."""
+
+
+@dataclass(frozen=True, slots=True)
+class SignedUploadTarget:
+    """Direct upload instruction returned to trusted internal uploaders."""
+
+    url: str
+    method: Literal["PUT", "POST"]
+    headers: dict[str, str]
+    object_key: str
 
 
 def _normalize_key(key: str) -> str:
@@ -122,6 +137,103 @@ class ObjectStorage:
                 f"Failed to download '{normalized_key}' from '{self.bucket_name}': {exc}"
             ) from exc
 
+    def _download_range_sync(
+        self,
+        key: str,
+        start: int | None,
+        end: int | None,
+    ) -> bytes:
+        normalized_key = _normalize_key(key)
+        blob = self._bucket().blob(normalized_key)
+        try:
+            return blob.download_as_bytes(
+                start=start,
+                end=end,
+                timeout=self.timeout_sec,
+                retry=None,
+            )
+        except NotFound as exc:
+            raise ObjectNotFoundError(
+                f"Object '{normalized_key}' not found in '{self.bucket_name}'."
+            ) from exc
+        except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
+            raise StorageError(
+                f"Failed to download range for '{normalized_key}' from '{self.bucket_name}': {exc}"
+            ) from exc
+
+    def _get_object_size_sync(self, key: str) -> int:
+        normalized_key = _normalize_key(key)
+        blob = self._bucket().blob(normalized_key)
+        try:
+            blob.reload(timeout=self.timeout_sec, retry=None)
+            return int(blob.size or 0)
+        except NotFound as exc:
+            raise ObjectNotFoundError(
+                f"Object '{normalized_key}' not found in '{self.bucket_name}'."
+            ) from exc
+        except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
+            raise StorageError(
+                f"Failed to inspect '{normalized_key}' in '{self.bucket_name}': {exc}"
+            ) from exc
+
+    def _create_signed_upload_url_sync(
+        self,
+        key: str,
+        content_type: str,
+        expiration_sec: int,
+    ) -> SignedUploadTarget:
+        normalized_key = _normalize_key(key)
+        if self.api_endpoint:
+            encoded_bucket = quote(self.bucket_name, safe="")
+            encoded_key = quote(normalized_key, safe="")
+            url = (
+                f"{self.api_endpoint}/upload/storage/v1/b/{encoded_bucket}/o"
+                f"?uploadType=media&name={encoded_key}"
+            )
+            return SignedUploadTarget(
+                url=url,
+                method="POST",
+                headers={"Content-Type": content_type},
+                object_key=normalized_key,
+            )
+
+        client = self._get_client()
+        blob = client.bucket(self.bucket_name).blob(normalized_key)
+        try:
+            sign_kwargs: dict[str, object] = {
+                "version": "v4",
+                "expiration": timedelta(seconds=expiration_sec),
+                "method": "PUT",
+                "content_type": content_type,
+            }
+            creds = getattr(client, "_credentials", None)
+            # Cloud Run / GCE ADC credentials do not hold a local private key; refresh and sign
+            # via the IAM Credentials API (roles/iam.serviceAccountTokenCreator on self).
+            if creds is not None and not hasattr(creds, "sign_bytes"):
+                creds.refresh(GoogleAuthRequest())
+                sa_email = getattr(creds, "service_account_email", None)
+                if sa_email and getattr(creds, "token", None):
+                    sign_kwargs["service_account_email"] = sa_email
+                    sign_kwargs["access_token"] = creds.token
+            url = blob.generate_signed_url(**sign_kwargs)
+            return SignedUploadTarget(
+                url=url,
+                method="PUT",
+                headers={"Content-Type": content_type},
+                object_key=normalized_key,
+            )
+        except (
+            GoogleAuthError,
+            GoogleAPICallError,
+            RequestException,
+            OSError,
+            ValueError,
+            AttributeError,
+        ) as exc:
+            raise StorageError(
+                f"Failed to sign upload URL for '{normalized_key}' in '{self.bucket_name}': {exc}"
+            ) from exc
+
     def _delete_object_sync(self, key: str) -> bool:
         normalized_key = _normalize_key(key)
         blob = self._bucket().blob(normalized_key)
@@ -152,6 +264,35 @@ class ObjectStorage:
     async def download_bytes(self, key: str) -> bytes:
         """Download raw bytes for ``key`` or raise ``ObjectNotFoundError``."""
         return await asyncio.to_thread(self._download_bytes_sync, key)
+
+    async def download_range(
+        self,
+        key: str,
+        *,
+        start: int | None = None,
+        end: int | None = None,
+    ) -> bytes:
+        """Download an inclusive byte range ``[start, end]`` for ``key``."""
+        return await asyncio.to_thread(self._download_range_sync, key, start, end)
+
+    async def get_object_size(self, key: str) -> int:
+        """Return object byte size for ``key`` or raise ``ObjectNotFoundError``."""
+        return await asyncio.to_thread(self._get_object_size_sync, key)
+
+    async def create_signed_upload_url(
+        self,
+        key: str,
+        *,
+        content_type: str,
+        expiration_sec: int = 900,
+    ) -> SignedUploadTarget:
+        """Mint a direct GCS V4 signed PUT URL (or emulator media upload URL)."""
+        return await asyncio.to_thread(
+            self._create_signed_upload_url_sync,
+            key,
+            content_type,
+            expiration_sec,
+        )
 
     async def delete_object(self, key: str) -> bool:
         """Delete ``key``. Returns ``True`` if deleted, ``False`` if already absent."""

@@ -50,6 +50,7 @@ def resolve_interviewer_title(role_title: str) -> str:
         return "Senior Engineer"
     return "Staff Engineer"
 
+
 _VOICE_STYLE_RULES = """\
 Voice & Delivery Rules:
 - Speak like a real human interviewer in crisp, natural spoken English: keep almost every turn

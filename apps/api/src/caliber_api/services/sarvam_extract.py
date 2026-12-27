@@ -135,6 +135,8 @@ def _check_usable_content(instance: BaseModel, *, not_usable_message: str) -> No
 
 def _classify_sarvam_api_error(exc: SarvamApiError, *, action: str) -> None:
     status_code = exc.status_code
+    body_excerpt = str(getattr(exc, "body", "") or "")[:240]
+    suffix = f": {body_excerpt}" if body_excerpt else ""
     if status_code in {401, 403}:
         raise NonRetryableExtractionError(
             "AI processing service is currently misconfigured. Please try again later.",
@@ -143,11 +145,11 @@ def _classify_sarvam_api_error(exc: SarvamApiError, *, action: str) -> None:
     if status_code is None or status_code == 429 or status_code >= 500:
         raise TransientExtractionError(
             f"Sarvam AI is temporarily busy while {action}. Please try again shortly.",
-            detail=f"Sarvam ApiError ({status_code}) while {action}",
+            detail=f"Sarvam ApiError ({status_code}) while {action}{suffix}",
         ) from exc
     raise NonRetryableExtractionError(
         f"Could not process this document while {action}. Please check the input and try again.",
-        detail=f"Sarvam ApiError ({status_code}) while {action}",
+        detail=f"Sarvam ApiError ({status_code}) while {action}{suffix}",
     ) from exc
 
 
@@ -287,12 +289,13 @@ class SarvamExtractor:
         max_tokens: int = 4096,
         reasoning_effort: Literal["none", "low", "medium", "high", "max"] = "low",
         temperature: float = 0.1,
+        model: str | None = None,
         not_usable_message: str = (
             "We couldn't extract enough structured details from the provided text. "
             "Please paste the full job description and try again."
         ),
     ) -> T:
-        """Extract structured JSON from text via ``sarvam-105b`` with 1 repair retry."""
+        """Extract structured JSON from text via Sarvam Token Factory with 1 repair retry."""
         cleaned_text = strip_unsafe_text(text).strip()
         if not cleaned_text:
             raise NonRetryableExtractionError(not_usable_message)
@@ -316,18 +319,24 @@ class SarvamExtractor:
         ]
 
         last_error: str | None = None
+        target_model = model or self.llm_model
         current_max_tokens = max_tokens
+        current_reasoning_effort = reasoning_effort
         for attempt in range(2):
             try:
                 raw_content = await self._call_llm_json(
                     messages=messages,
                     max_tokens=current_max_tokens,
-                    reasoning_effort=reasoning_effort,
+                    reasoning_effort=current_reasoning_effort,
                     temperature=temperature,
+                    model=target_model,
                 )
             except TransientExtractionError as exc:
                 if attempt == 0 and "finish_reason='length'" in exc.detail:
-                    current_max_tokens = min(current_max_tokens * 2, 8192)
+                    # Raise budget up to Sarvam Pro's 16384 cap and disable reasoning tokens on
+                    # retry so the full JSON payload fits cleanly.
+                    current_max_tokens = min(max(current_max_tokens * 2, 8192), 16384)
+                    current_reasoning_effort = "none"
                     messages.append(
                         {
                             "role": "user",
@@ -337,6 +346,18 @@ class SarvamExtractor:
                             ),
                         }
                     )
+                    continue
+                raise
+            except NonRetryableExtractionError as exc:
+                # On Sarvam Starter plans (max_tokens capped at 4096), gracefully fall back to
+                # 4096 with reasoning disabled so the full token budget goes to JSON output.
+                if (
+                    attempt == 0
+                    and current_max_tokens > 4096
+                    and "max_tokens" in (exc.detail or "").lower()
+                ):
+                    current_max_tokens = 4096
+                    current_reasoning_effort = "none"
                     continue
                 raise
 
@@ -404,10 +425,11 @@ class SarvamExtractor:
         max_tokens: int,
         reasoning_effort: Literal["none", "low", "medium", "high", "max"],
         temperature: float,
+        model: str | None = None,
     ) -> str:
         try:
             response = await self.client.chat.completions_v2(
-                model=self.llm_model,
+                model=model or self.llm_model,
                 messages=messages,  # type: ignore[arg-type]
                 max_tokens=max_tokens,
                 reasoning_effort=reasoning_effort,

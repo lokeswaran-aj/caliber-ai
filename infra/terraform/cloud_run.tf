@@ -46,6 +46,12 @@ resource "google_cloud_run_v2_service" "web" {
         value = local.web_url
       }
 
+      # Server-to-server API base URL for Next.js Route Handlers (e.g. authenticated audio proxy).
+      env {
+        name  = "API_URL"
+        value = local.api_run_url
+      }
+
       env {
         name = "DATABASE_URL"
         value_source {
@@ -308,6 +314,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_project_service.required,
     google_project_iam_member.api_cloudsql,
     google_storage_bucket_iam_member.api_uploads,
+    google_service_account_iam_member.api_self_sign_blob,
     google_secret_manager_secret_iam_member.api_database_url,
     google_secret_manager_secret_iam_member.api_redis_url,
     google_secret_manager_secret_iam_member.api_livekit_url,

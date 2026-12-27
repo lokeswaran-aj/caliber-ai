@@ -358,9 +358,7 @@ def mint_interview_token(
     if agent_name and interview_id:
         dispatch = api.RoomAgentDispatch(
             agent_name=agent_name,
-            metadata=json.dumps(
-                {"interview_id": interview_id, "candidate_user_id": user_id}
-            ),
+            metadata=json.dumps({"interview_id": interview_id, "candidate_user_id": user_id}),
             **({"deployment": agent_deployment} if agent_deployment else {}),
         )
         token = token.with_room_config(

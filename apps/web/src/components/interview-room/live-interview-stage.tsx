@@ -138,11 +138,11 @@ function LiveRoomInner({
   }, [agent, room]);
 
   return (
-    <div className="dashboard-font flex min-h-dvh flex-col bg-background text-foreground">
+    <div className="dashboard-font flex h-full flex-col overflow-hidden bg-background text-foreground">
       <RoomAudioRenderer />
 
       {roomError ? (
-        <div className="border-b border-separator bg-background px-4 py-3">
+        <div className="shrink-0 border-b border-separator bg-background px-4 py-3">
           <div className="mx-auto max-w-3xl">
             <Alert status="danger" role="alert">
               <Alert.Indicator />
@@ -166,7 +166,7 @@ function LiveRoomInner({
       ) : null}
 
       {!canPlaybackAudio ? (
-        <div className="border-b border-separator bg-warning-soft px-4 py-2.5">
+        <div className="shrink-0 border-b border-separator bg-warning-soft px-4 py-2.5">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-foreground">
               Your browser paused audio playback. Click to hear your
@@ -184,7 +184,7 @@ function LiveRoomInner({
       ) : null}
 
       {agentTimedOut && !agent ? (
-        <div className="border-b border-separator bg-background px-4 py-3">
+        <div className="shrink-0 border-b border-separator bg-background px-4 py-3">
           <div className="mx-auto max-w-3xl">
             <Alert status="warning" role="alert">
               <Alert.Indicator />
@@ -231,7 +231,7 @@ function LiveRoomInner({
         </div>
       ) : null}
 
-      <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <CallStageCanvas
           roleTitle={roleTitle}
           companyName={companyName}
@@ -325,7 +325,7 @@ export function LiveInterviewStage({
       onMediaDeviceFailure={handleMediaDeviceFailure}
       onError={handleRoomError}
       onDisconnected={onRoomDisconnected}
-      className="min-h-dvh"
+      className="h-dvh overflow-hidden"
     >
       <LiveRoomInner
         roleTitle={roleTitle}

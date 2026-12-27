@@ -24,7 +24,7 @@ export function CaptionsDrawer({
   localIdentity,
   onClose,
 }: CaptionsDrawerProps) {
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const items = useMemo<CaptionItem[]>(() => {
     const merged = new Map<string, CaptionItem>();
@@ -54,15 +54,23 @@ export function CaptionsDrawer({
   const lastCaptionText = items[items.length - 1]?.text ?? "";
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) {
+      return;
+    }
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [items.length, lastCaptionText]);
 
   return (
     <aside
       aria-label="Live captions"
-      className="flex h-64 w-full shrink-0 flex-col border-t border-separator bg-background lg:h-auto lg:w-88 lg:border-l lg:border-t-0"
+      className="flex h-64 min-h-0 w-full shrink-0 flex-col border-t border-separator bg-background lg:h-full lg:w-88 lg:border-l lg:border-t-0"
     >
-      <div className="flex h-14 items-center justify-between gap-2 border-b border-separator px-4">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-separator px-4">
         <h2 className="text-sm font-semibold tracking-tight text-foreground">
           Live captions
         </h2>
@@ -72,7 +80,8 @@ export function CaptionsDrawer({
       </div>
 
       <div
-        className="flex-1 space-y-4 overflow-y-auto px-4 py-4"
+        ref={scrollRef}
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4"
         role="log"
         aria-live="polite"
       >
@@ -96,7 +105,6 @@ export function CaptionsDrawer({
             </div>
           ))
         )}
-        <div ref={bottomRef} />
       </div>
     </aside>
   );

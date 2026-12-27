@@ -143,7 +143,7 @@ export function CallControlDock({
   };
 
   return (
-    <footer className="relative border-t border-separator bg-background px-4 py-3.5">
+    <footer className="relative shrink-0 border-t border-separator bg-background px-4 py-3.5">
       <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-2.5 sm:gap-3">
         <Button
           variant={isMuted ? "danger" : "secondary"}

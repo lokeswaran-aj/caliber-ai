@@ -84,9 +84,9 @@ export function CallStageCanvas({
       .join("") || "YO";
 
   return (
-    <div className="flex flex-1 flex-col bg-background">
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Minimal call header */}
-      <header className="flex h-14 items-center justify-between gap-4 border-b border-separator px-4 sm:px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 sm:px-6">
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
             {roleTitle}
@@ -124,7 +124,7 @@ export function CallStageCanvas({
       </header>
 
       {/* Main studio voice stage */}
-      <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-10 sm:px-8">
         <section
           aria-label="AI Interviewer"
           className="flex w-full max-w-md flex-col items-center text-center"

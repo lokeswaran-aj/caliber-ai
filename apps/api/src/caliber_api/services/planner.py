@@ -46,6 +46,8 @@ _SLUG_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
 def _recommended_topic_count(target_duration_min: int) -> int:
+    if target_duration_min <= 8:
+        return 2
     if target_duration_min <= 15:
         return 3
     if target_duration_min <= 25:

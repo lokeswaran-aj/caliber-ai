@@ -156,7 +156,17 @@ async def test_interview_create_guards_list_detail_and_delete(
     assert unready_jd.status_code == 409
     assert unready_jd.json()["error"]["code"] == "JOB_DESCRIPTION_NOT_READY"
 
-    # 4. Invalid duration -> 422
+    # 4. Invalid duration (<5 or >45) -> 422
+    too_short_dur = await api_client.post(
+        "/api/interviews",
+        json={
+            "resume_id": str(ids[0]),
+            "job_description_id": str(ids[2]),
+            "target_duration_min": 4,
+        },
+    )
+    assert too_short_dur.status_code == 422
+
     bad_dur = await api_client.post(
         "/api/interviews",
         json={
@@ -167,13 +177,13 @@ async def test_interview_create_guards_list_detail_and_delete(
     )
     assert bad_dur.status_code == 422
 
-    # 5. Valid create -> 202 queued + enqueued (note: 2 queued docs exist, so 3rd active succeeds)
+    # 5. Valid create (including 5-min quick round) -> 202 queued + enqueued
     ok_resp = await api_client.post(
         "/api/interviews",
         json={
             "resume_id": str(ids[0]),
             "job_description_id": str(ids[2]),
-            "target_duration_min": 20,
+            "target_duration_min": 5,
         },
     )
     assert ok_resp.status_code == 202
@@ -182,7 +192,7 @@ async def test_interview_create_guards_list_detail_and_delete(
     assert created["status"] == "queued"
     assert created["role_title"] == "Software Development Engineer 2, Model API Platform"
     assert created["company_name"] == "Sarvam AI"
-    assert created["target_duration_min"] == 20
+    assert created["target_duration_min"] == 5
     job_queue.enqueue_generate_interview_plan.assert_awaited_once_with(iv_id)
 
     # 6. Now user has 3 active jobs across tables -> next create returns 429

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 function parseDuration(raw: string | undefined): number {
   const num = Number(raw);
-  if (num === 15 || num === 20 || num === 30) {
+  if (num === 5 || num === 15 || num === 30) {
     return num;
   }
   return 15;

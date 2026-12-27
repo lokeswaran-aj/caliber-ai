@@ -61,7 +61,7 @@ class CreateInterviewRequest(BaseModel):
 
     resume_id: UUID
     job_description_id: UUID
-    target_duration_min: int = Field(default=15, ge=10, le=45)
+    target_duration_min: int = Field(default=15, ge=5, le=45)
 
 
 class JoinInterviewRequest(BaseModel):

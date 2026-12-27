@@ -23,8 +23,8 @@ import { JdSection } from "./jd-section";
 
 /** Topic counts match what the interviewer covers at each length. */
 const DURATION_OPTIONS = [
+  { minutes: 5, topics: 2 },
   { minutes: 15, topics: 3 },
-  { minutes: 20, topics: 4 },
   { minutes: 30, topics: 5 },
 ] as const;
 

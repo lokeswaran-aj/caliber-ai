@@ -10,6 +10,13 @@ from caliber_api.services.errors import (
     NonRetryableExtractionError,
     TransientExtractionError,
 )
+from caliber_api.services.evaluator import (
+    EventRecord,
+    TurnRecord,
+    check_evaluation_eligibility,
+    evaluate_interview_transcript,
+    normalize_report_draft,
+)
 from caliber_api.services.firecrawl_client import FirecrawlScraper
 from caliber_api.services.livekit_service import (
     LiveKitService,
@@ -29,6 +36,7 @@ from caliber_api.services.url_validation import LINKEDIN_ERROR_MESSAGE, validate
 
 __all__ = [
     "DemoPresetDefinition",
+    "EventRecord",
     "ExtractionError",
     "FirecrawlScraper",
     "LINKEDIN_ERROR_MESSAGE",
@@ -38,13 +46,17 @@ __all__ = [
     "NonRetryableExtractionError",
     "SarvamExtractor",
     "TransientExtractionError",
+    "TurnRecord",
     "ValidatedPdfUpload",
     "build_document_gcs_key",
+    "check_evaluation_eligibility",
+    "evaluate_interview_transcript",
     "generate_interview_brief",
     "get_demo_preset",
     "get_livekit_service",
     "list_demo_presets",
     "normalize_plan_draft_to_brief",
+    "normalize_report_draft",
     "sanitize_filename",
     "validate_jd_url",
     "validate_pdf_upload",

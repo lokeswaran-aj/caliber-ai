@@ -25,6 +25,16 @@ class InterviewStatus(StrEnum):
     FAILED = "failed"
 
 
+class ReportStatus(StrEnum):
+    """Lifecycle status for a post-interview recording & evaluation report row."""
+
+    PENDING = "pending"
+    GENERATING = "generating"
+    READY = "ready"
+    TOO_SHORT = "too_short"
+    FAILED = "failed"
+
+
 class ResumeSourceType(StrEnum):
     """Origin of a stored resume row."""
 

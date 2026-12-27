@@ -18,6 +18,7 @@ from caliber_api.worker.common import JOB_MAX_TRIES, JOB_TIMEOUT_SECONDS
 from caliber_api.worker.jd_jobs import extract_job_description_job
 from caliber_api.worker.plan_jobs import generate_interview_plan_job
 from caliber_api.worker.reaper import reap_stale_jobs
+from caliber_api.worker.report_jobs import evaluate_interview_job
 from caliber_api.worker.resume_jobs import extract_resume_job
 from caliber_shared.storage import ObjectStorage, StorageError
 
@@ -61,7 +62,10 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         except StorageError:
             logger.warning("Worker could not reach object storage on startup; will retry per job.")
 
-    sarvam_client = AsyncSarvamAI(api_subscription_key=settings.sarvam_api_key or "")
+    sarvam_client = AsyncSarvamAI(
+        api_subscription_key=settings.sarvam_api_key or "",
+        timeout=120.0,
+    )
     firecrawl_client = AsyncFirecrawl(api_key=settings.firecrawl_api_key or "")
 
     ctx["engine"] = engine
@@ -86,6 +90,7 @@ class WorkerSettings:
         extract_resume_job,
         extract_job_description_job,
         generate_interview_plan_job,
+        evaluate_interview_job,
     ]
     cron_jobs = [
         cron(

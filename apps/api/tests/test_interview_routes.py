@@ -23,6 +23,7 @@ from caliber_api.models import (
     ResumeSourceType,
 )
 from caliber_api.queue import QueueUnavailableError, get_job_queue
+from caliber_api.routes.intake_helpers import get_storage
 from caliber_api.services import get_demo_preset
 
 
@@ -36,12 +37,16 @@ def _install_overrides(
         side_effect=lambda iv_id: f"generate-plan:{iv_id}"
     )
 
+    storage = MagicMock()
+    storage.delete_object = AsyncMock()
+
     async def _override_db() -> AsyncIterator[AsyncSession]:
         async with pg_session_factory() as session:
             yield session
 
     app.dependency_overrides[get_db_session] = _override_db
     app.dependency_overrides[get_job_queue] = lambda: job_queue
+    app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
         user_id=user_id,
         email=f"{user_id}@example.com",

@@ -43,7 +43,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     storage = ObjectStorage(
         settings.gcs_bucket_name,
         api_endpoint=settings.storage_emulator_host,
-        timeout_sec=5.0,
+        timeout_sec=15.0,
     )
     job_queue = JobQueue(settings.redis_url, connect_timeout_sec=2.0)
 

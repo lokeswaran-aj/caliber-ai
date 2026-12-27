@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -14,7 +15,14 @@ from sqlalchemy import update
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from caliber_api.models import DocumentStatus, Interview, JobDescription, Resume, utcnow
+from caliber_api.models import (
+    DocumentStatus,
+    Interview,
+    InterviewReport,
+    JobDescription,
+    Resume,
+    utcnow,
+)
 from caliber_api.services import NonRetryableExtractionError, TransientExtractionError
 from caliber_shared.storage import ObjectNotFoundError, StorageError
 
@@ -94,16 +102,22 @@ async def _clear_doc_ai_bump(ctx: dict[str, Any], prefix: str | None, row_id: UU
 
 async def mark_row_failed(
     session_factory: async_sessionmaker[AsyncSession],
-    model_cls: type[Resume] | type[JobDescription] | type[Interview],
+    model_cls: type[Resume] | type[JobDescription] | type[Interview] | type[InterviewReport],
     row_id: UUID,
     error_message: str,
+    *,
+    expected_status: str | None = None,
+    expected_updated_at: datetime | None = None,
 ) -> None:
-    """Conditionally mark a row failed without raising if the row was deleted mid-job."""
+    """Conditionally mark a row failed without overwriting newer claims or deleted rows."""
+    stmt = update(model_cls).where(model_cls.id == row_id)
+    if expected_status is not None:
+        stmt = stmt.where(model_cls.status == expected_status)
+    if expected_updated_at is not None:
+        stmt = stmt.where(model_cls.updated_at == expected_updated_at)
     async with session_factory() as session:
         await session.execute(
-            update(model_cls)
-            .where(model_cls.id == row_id)
-            .values(
+            stmt.values(
                 status=DocumentStatus.FAILED.value,
                 error_message=error_message,
                 updated_at=utcnow(),
@@ -116,10 +130,12 @@ async def handle_retryable_failure(
     ctx: dict[str, Any],
     *,
     session_factory: async_sessionmaker[AsyncSession],
-    model_cls: type[Resume] | type[JobDescription] | type[Interview],
+    model_cls: type[Resume] | type[JobDescription] | type[Interview] | type[InterviewReport],
     row_id: UUID,
     user_message: str,
     exc: Exception,
+    expected_status: str | None = None,
+    expected_updated_at: datetime | None = None,
 ) -> None:
     """Raise ARQ ``Retry`` if tries remain, else mark the row ``failed``."""
     job_try, max_tries = get_retry_budget(ctx)
@@ -145,7 +161,14 @@ async def handle_retryable_failure(
         max_tries,
         detail,
     )
-    await mark_row_failed(session_factory, model_cls, row_id, user_message)
+    await mark_row_failed(
+        session_factory,
+        model_cls,
+        row_id,
+        user_message,
+        expected_status=expected_status,
+        expected_updated_at=expected_updated_at,
+    )
 
 
 async def run_worker_job[ResultT](
@@ -154,11 +177,13 @@ async def run_worker_job[ResultT](
     job_logger: logging.Logger,
     job_name: str,
     session_factory: async_sessionmaker[AsyncSession],
-    model_cls: type[Resume] | type[JobDescription] | type[Interview],
+    model_cls: type[Resume] | type[JobDescription] | type[Interview] | type[InterviewReport],
     row_id: UUID,
     work_fn: Callable[[], Awaitable[ResultT]],
     persist_fn: Callable[[ResultT], Awaitable[None]],
     doc_ai_prefix: str | None = None,
+    expected_status: str | None = None,
+    expected_updated_at: datetime | None = None,
     not_found_message: str = "The uploaded file could not be found. Please upload it again.",
     storage_retry_message: str = (
         "Temporary storage error while reading your file. Please try again."
@@ -188,7 +213,14 @@ async def run_worker_job[ResultT](
             elapsed,
             exc,
         )
-        await mark_row_failed(session_factory, model_cls, row_id, not_found_message)
+        await mark_row_failed(
+            session_factory,
+            model_cls,
+            row_id,
+            not_found_message,
+            expected_status=expected_status,
+            expected_updated_at=expected_updated_at,
+        )
         return
     except NonRetryableExtractionError as exc:
         elapsed = time.monotonic() - started_at
@@ -199,7 +231,14 @@ async def run_worker_job[ResultT](
             elapsed,
             exc.detail,
         )
-        await mark_row_failed(session_factory, model_cls, row_id, exc.user_message)
+        await mark_row_failed(
+            session_factory,
+            model_cls,
+            row_id,
+            exc.user_message,
+            expected_status=expected_status,
+            expected_updated_at=expected_updated_at,
+        )
         return
     except TransientExtractionError as exc:
         if exc.bump_idempotency_key:
@@ -211,6 +250,8 @@ async def run_worker_job[ResultT](
             row_id=row_id,
             user_message=exc.user_message,
             exc=exc,
+            expected_status=expected_status,
+            expected_updated_at=expected_updated_at,
         )
         return
     except (StorageError, TimeoutError) as exc:
@@ -223,6 +264,8 @@ async def run_worker_job[ResultT](
                 STALE_JOB_ERROR_MESSAGE if isinstance(exc, TimeoutError) else storage_retry_message
             ),
             exc=exc,
+            expected_status=expected_status,
+            expected_updated_at=expected_updated_at,
         )
         return
     except Exception:
@@ -233,7 +276,14 @@ async def run_worker_job[ResultT](
             row_id,
             elapsed,
         )
-        await mark_row_failed(session_factory, model_cls, row_id, unexpected_message)
+        await mark_row_failed(
+            session_factory,
+            model_cls,
+            row_id,
+            unexpected_message,
+            expected_status=expected_status,
+            expected_updated_at=expected_updated_at,
+        )
         return
 
     # Persist final ready state; retry on transient DB blips instead of stranding the row.
@@ -247,6 +297,8 @@ async def run_worker_job[ResultT](
             row_id=row_id,
             user_message="Temporary database error while saving results. Please try again.",
             exc=exc,
+            expected_status=expected_status,
+            expected_updated_at=expected_updated_at,
         )
         return
 

@@ -103,6 +103,59 @@ async def test_upload_rejects_empty_key() -> None:
         await store.upload_bytes("   ", b"%PDF-1.4")
 
 
+async def test_create_signed_upload_url_and_get_object_size() -> None:
+    # 1. Emulator mode returns direct fake-gcs-server media POST URL.
+    emu_store = ObjectStorage(
+        "caliber-local-bucket",
+        api_endpoint="http://127.0.0.1:4443/",
+    )
+    target = await emu_store.create_signed_upload_url(
+        "recordings/u1/iv1/recording.mp3",
+        content_type="audio/mpeg",
+    )
+    assert target.method == "POST"
+    assert target.headers == {"Content-Type": "audio/mpeg"}
+    assert target.object_key == "recordings/u1/iv1/recording.mp3"
+    assert target.url.startswith(
+        "http://127.0.0.1:4443/upload/storage/v1/b/caliber-local-bucket/o?uploadType=media&name="
+    )
+
+    # 2. Cloud Run ADC credentials without sign_bytes use IAM signBlob parameters.
+    class _AdcCreds:
+        service_account_email = "api@proj.iam.gserviceaccount.com"
+        token = "ya29.test-token"
+
+        def refresh(self, _req) -> None:
+            self.token = "ya29.refreshed"
+
+    mock_client = MagicMock()
+    mock_client._credentials = _AdcCreds()
+    mock_blob = MagicMock()
+    mock_blob.generate_signed_url.return_value = "https://storage.googleapis.com/signed-put"
+    mock_blob.size = 12_345
+    mock_client.bucket.return_value.blob.return_value = mock_blob
+
+    prod_store = ObjectStorage("prod-bucket", client=mock_client)
+    prod_target = await prod_store.create_signed_upload_url(
+        "recordings/u1/iv1/recording.mp3",
+        content_type="audio/mpeg",
+        expiration_sec=600,
+    )
+    assert prod_target.method == "PUT"
+    assert prod_target.url == "https://storage.googleapis.com/signed-put"
+    sign_kwargs = mock_blob.generate_signed_url.call_args.kwargs
+    assert sign_kwargs["service_account_email"] == "api@proj.iam.gserviceaccount.com"
+    assert sign_kwargs["access_token"] == "ya29.refreshed"
+    assert sign_kwargs["method"] == "PUT"
+    assert sign_kwargs["content_type"] == "audio/mpeg"
+
+    # 3. get_object_size reloads metadata and maps NotFound -> ObjectNotFoundError.
+    assert await prod_store.get_object_size("recordings/u1/iv1/recording.mp3") == 12_345
+    mock_blob.reload.side_effect = NotFound("missing")
+    with pytest.raises(ObjectNotFoundError):
+        await prod_store.get_object_size("recordings/u1/iv1/recording.mp3")
+
+
 @pytest.mark.emulator
 async def test_fake_gcs_server_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     # Deliberately unset STORAGE_EMULATOR_HOST to prove api_endpoint alone works.

@@ -14,12 +14,16 @@ from caliber_shared.schemas import (
     ExtractedResume,
     InterviewBrief,
     InterviewPlanDraft,
+    InterviewReportData,
+    InterviewReportDraft,
     InterviewTopic,
     InterviewTopicDraft,
     ResumeBasics,
     ResumeEducation,
     ResumeExperience,
     ResumeSkillGroup,
+    RubricScores,
+    TopicEvaluation,
     pydantic_to_doc_ai_schema,
     sanitize_stt_keyterms,
     strip_unsafe_text,
@@ -361,3 +365,107 @@ def test_resume_experience_and_draft_exports_smoke() -> None:
         nudge_hints=["How do you measure TTFT?"],
     )
     assert draft_topic.target_minutes == 4
+
+
+def test_interview_report_draft_lenient_and_strict_bounds() -> None:
+    draft = InterviewReportDraft.model_validate(
+        {
+            "overall_score": "78.4",
+            "verdict": "hire",
+            "executive_summary": "Solid backend fundamentals\x00 with minor gaps in idempotency.",
+            "rubric": {
+                "technical_depth": "4",
+                "problem_solving": 3.6,
+                "communication": 4,
+                "system_design": None,
+            },
+            "strengths": ["Clear trade-off reasoning", None, ""],
+            "improvements": None,
+            "topics": [
+                {
+                    "topic_id": "redis-queue",
+                    "title": "Redis Backpressure",
+                    "score": "4",
+                    "nudge_count": "1",
+                    "stuck_count": 0,
+                    "covered": "true",
+                    "ideal_answer": "Use bounded queues and DLQs.",
+                    "evidence": [
+                        {"turn_index": "3", "quote": "We capped workers.", "note": "Good"}
+                    ],
+                }
+            ],
+            "next_round_focus": ["Practice atomic Postgres constraints"],
+        }
+    )
+    assert draft.overall_score == 78
+    assert draft.rubric.technical_depth == 4
+    assert draft.rubric.problem_solving == 4
+    assert draft.strengths == ["Clear trade-off reasoning"]
+    assert draft.improvements == []
+    assert draft.topics[0].covered is True
+    assert draft.topics[0].evidence[0].turn_index == 3
+    assert draft.has_usable_content() is True
+    assert InterviewReportDraft().has_usable_content() is False
+
+    strict = InterviewReportData(
+        overall_score=78,
+        verdict="hire",
+        executive_summary="Solid fundamentals.",
+        rubric=RubricScores(technical_depth=4, problem_solving=4, communication=4),
+        topics=[
+            TopicEvaluation(
+                topic_id="redis-queue",
+                title="Redis Backpressure",
+                category="jd_technical",
+                score=4,
+                nudge_count=1,
+                stuck_count=0,
+                ideal_answer="Use bounded queues and DLQs.",
+            )
+        ],
+        total_nudges=1,
+        total_stuck=0,
+    )
+    assert strict.overall_score == 78
+
+    with pytest.raises(ValidationError):
+        InterviewReportData(
+            overall_score=105,
+            verdict="hire",
+            executive_summary="Out of bounds.",
+            rubric=RubricScores(technical_depth=4, problem_solving=4, communication=4),
+        )
+
+
+def test_interview_report_draft_handles_non_finite_floats_without_overflow() -> None:
+    draft = InterviewReportDraft.model_validate(
+        {
+            "overall_score": float("inf"),
+            "executive_summary": "Summary",
+            "rubric": {
+                "technical_depth": float("-inf"),
+                "problem_solving": float("nan"),
+                "communication": "inf",
+                "system_design": "NaN",
+            },
+            "topics": [
+                {
+                    "topic_id": "t1",
+                    "score": float("inf"),
+                    "nudge_count": float("nan"),
+                    "stuck_count": float("-inf"),
+                    "evidence": [{"turn_index": float("inf"), "quote": "q", "note": "n"}],
+                }
+            ],
+        }
+    )
+    assert draft.overall_score is None
+    assert draft.rubric.technical_depth is None
+    assert draft.rubric.problem_solving is None
+    assert draft.rubric.communication is None
+    assert draft.rubric.system_design is None
+    assert draft.topics[0].score is None
+    assert draft.topics[0].nudge_count is None
+    assert draft.topics[0].stuck_count is None
+    assert draft.topics[0].evidence[0].turn_index is None

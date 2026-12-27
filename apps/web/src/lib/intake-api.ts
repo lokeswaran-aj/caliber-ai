@@ -22,6 +22,22 @@ export type InterviewStatus =
   | "in_progress"
   | "completed"
   | "failed";
+export type ReportStatus =
+  | "pending"
+  | "generating"
+  | "ready"
+  | "too_short"
+  | "failed";
+export type ReportVerdict =
+  | "strong_hire"
+  | "hire"
+  | "lean_hire"
+  | "lean_no_hire"
+  | "no_hire";
+export type TopicCategory =
+  | "resume_deep_dive"
+  | "jd_technical"
+  | "memory_probe";
 export type IntakeStatus = DocumentStatus | InterviewStatus;
 
 export interface ResumeBasics {
@@ -161,6 +177,91 @@ export interface InterviewSummary {
   ended_at: string | null;
   created_at: string;
   updated_at: string;
+  report_status: ReportStatus | null;
+  overall_score: number | null;
+  verdict: ReportVerdict | null;
+  has_audio: boolean;
+}
+
+export interface RubricScores {
+  technical_depth: number;
+  problem_solving: number;
+  communication: number;
+  system_design: number | null;
+}
+
+export interface EvidenceMoment {
+  turn_index: number;
+  offset_sec: number;
+  speaker: "candidate" | "interviewer";
+  quote: string;
+  note: string;
+}
+
+export interface TopicEvaluation {
+  topic_id: string;
+  title: string;
+  category: TopicCategory;
+  score: number;
+  nudge_count: number;
+  stuck_count: number;
+  covered: boolean;
+  what_went_well: string[];
+  gaps: string[];
+  ideal_answer: string;
+  evidence: EvidenceMoment[];
+}
+
+export interface InterviewReportData {
+  overall_score: number;
+  verdict: ReportVerdict;
+  executive_summary: string;
+  rubric: RubricScores;
+  strengths: string[];
+  improvements: string[];
+  topics: TopicEvaluation[];
+  total_nudges: number;
+  total_stuck: number;
+  next_round_focus: string[];
+}
+
+export interface TranscriptTurn {
+  turn_index: number;
+  speaker: "interviewer" | "candidate" | string;
+  content: string;
+  start_offset_sec: number | null;
+  end_offset_sec: number | null;
+  topic_id: string | null;
+  interrupted: boolean;
+}
+
+export interface InterviewEvent {
+  event_index: number;
+  event_type: string;
+  phase: string | null;
+  topic_id: string | null;
+  offset_sec: number;
+  summary: string | null;
+}
+
+export interface InterviewReportResponse {
+  interview_id: string;
+  role_title: string;
+  company_name: string | null;
+  target_duration_min: number;
+  interview_status: InterviewStatus;
+  started_at: string | null;
+  ended_at: string | null;
+  report_status: ReportStatus;
+  duration_sec: number | null;
+  has_audio: boolean;
+  audio_url: string | null;
+  too_short_reason: string | null;
+  error_message: string | null;
+  can_retry?: boolean;
+  report: InterviewReportData | null;
+  turns: TranscriptTurn[];
+  events: InterviewEvent[];
 }
 
 export interface InterviewDetail extends InterviewSummary {
@@ -203,7 +304,14 @@ export const intakeQueryKeys = {
   demoPresets: () => ["demo-presets"] as const,
   interviews: () => ["interviews"] as const,
   interview: (id: string) => ["interviews", id] as const,
+  interviewReport: (id: string) => ["interviews", id, "report"] as const,
 };
+
+export function isReportPendingStatus(
+  status: string | undefined | null,
+): boolean {
+  return status === "pending" || status === "generating";
+}
 
 export function isInProgressStatus(status: string | undefined | null): boolean {
   return (
@@ -246,9 +354,9 @@ const listPollStartTimes = new WeakMap<object, number>();
  * after 3 minutes of continuous polling for the current in-progress cycle.
  * Resets cleanly once all rows reach a terminal state so later uploads poll normally.
  */
-export function getListPollInterval<T extends { status: string }>(query: {
-  state: { data?: T[]; error?: unknown };
-}): number | false {
+export function getListPollInterval<
+  T extends { status: string; report_status?: string | null },
+>(query: { state: { data?: T[]; error?: unknown } }): number | false {
   if (query.state.error) {
     listPollStartTimes.delete(query);
     return false;
@@ -258,7 +366,13 @@ export function getListPollInterval<T extends { status: string }>(query: {
     listPollStartTimes.delete(query);
     return false;
   }
-  if (!items.some((item) => isInProgressStatus(item.status))) {
+  if (
+    !items.some(
+      (item) =>
+        isInProgressStatus(item.status) ||
+        isReportPendingStatus(item.report_status),
+    )
+  ) {
     listPollStartTimes.delete(query);
     return false;
   }
@@ -551,6 +665,26 @@ export async function endInterview(
   const { data } = await apiClient.post<InterviewDetail>(
     `/api/interviews/${interviewId}/end`,
     payload,
+  );
+  return data;
+}
+
+export async function getInterviewReport(
+  interviewId: string,
+  signal?: AbortSignal,
+): Promise<InterviewReportResponse> {
+  const { data } = await apiClient.get<InterviewReportResponse>(
+    `/api/interviews/${interviewId}/report`,
+    { signal },
+  );
+  return data;
+}
+
+export async function retryInterviewReport(
+  interviewId: string,
+): Promise<InterviewReportResponse> {
+  const { data } = await apiClient.post<InterviewReportResponse>(
+    `/api/interviews/${interviewId}/report/retry`,
   );
   return data;
 }

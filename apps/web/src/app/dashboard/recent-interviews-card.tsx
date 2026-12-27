@@ -2,15 +2,18 @@
 
 import { ConfirmDeleteButton } from "@/components/intake/confirm-delete-button";
 import { StatusChip } from "@/components/intake/status-chip";
+import { InlineSpinner } from "@/components/inline-spinner";
+import { getVerdictMeta } from "@/components/report/report-helpers";
 import { getApiErrorMessage } from "@/lib/api-client";
 import {
   deleteInterview,
   getListPollInterval,
   intakeQueryKeys,
   type InterviewSummary,
+  isReportPendingStatus,
   listInterviews,
 } from "@/lib/intake-api";
-import { Alert, Button, Skeleton } from "@heroui/react";
+import { Alert, Button, Chip, Skeleton } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -35,10 +38,53 @@ function getInterviewActionLabel(status: string): string {
     case "in_progress":
       return "Rejoin";
     case "completed":
-      return "View summary";
+      return "View report";
     default:
       return "View status";
   }
+}
+
+function CompletedReportBadge({
+  interview,
+}: {
+  interview: InterviewSummary;
+}) {
+  if (
+    interview.report_status === "ready" &&
+    interview.overall_score !== null
+  ) {
+    const verdict = getVerdictMeta(interview.verdict);
+    return (
+      <Chip color={verdict.chipColor} variant="soft" size="sm">
+        <Chip.Label className="tabular-nums">
+          {interview.overall_score}/100 · {verdict.label}
+        </Chip.Label>
+      </Chip>
+    );
+  }
+  if (isReportPendingStatus(interview.report_status)) {
+    return (
+      <Chip color="accent" variant="soft" size="sm">
+        <InlineSpinner className="size-3" />
+        <Chip.Label>Evaluating…</Chip.Label>
+      </Chip>
+    );
+  }
+  if (interview.report_status === "too_short") {
+    return (
+      <Chip color="default" variant="soft" size="sm">
+        <Chip.Label>Too short</Chip.Label>
+      </Chip>
+    );
+  }
+  if (interview.report_status === "failed") {
+    return (
+      <Chip color="danger" variant="soft" size="sm">
+        <Chip.Label>Report failed</Chip.Label>
+      </Chip>
+    );
+  }
+  return <StatusChip status={interview.status} />;
 }
 
 export function RecentInterviewsCard() {
@@ -178,7 +224,10 @@ export function RecentInterviewsCard() {
               <ul className="divide-y divide-separator border-b border-separator">
                 {interviews.map((interview) => {
                   const createdLabel = formatShortDate(interview.created_at);
-                  const roomHref = `/interviews/${interview.id}`;
+                  const rowHref =
+                    interview.status === "completed"
+                      ? `/interviews/${interview.id}/report`
+                      : `/interviews/${interview.id}`;
 
                   return (
                     <li
@@ -188,12 +237,14 @@ export function RecentInterviewsCard() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <Link
-                            href={roomHref}
+                            href={rowHref}
                             className="keyboard-focus truncate rounded-sm text-sm font-medium text-foreground hover:underline"
                           >
                             {interview.role_title}
                           </Link>
-                          {interview.status !== "ready" ? (
+                          {interview.status === "completed" ? (
+                            <CompletedReportBadge interview={interview} />
+                          ) : interview.status !== "ready" ? (
                             <StatusChip status={interview.status} />
                           ) : null}
                         </div>
@@ -219,7 +270,7 @@ export function RecentInterviewsCard() {
 
                       <div className="flex shrink-0 items-center gap-3 whitespace-nowrap sm:justify-end">
                         <Link
-                          href={roomHref}
+                          href={rowHref}
                           className="keyboard-focus text-link rounded-sm text-sm font-medium text-foreground"
                         >
                           {getInterviewActionLabel(interview.status)}

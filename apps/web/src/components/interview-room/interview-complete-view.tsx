@@ -75,24 +75,30 @@ export function InterviewCompleteView({
 
       <div className="space-y-1">
         <h3 className="text-sm font-semibold text-foreground">
-          What happens next
+          Your report &amp; recording
         </h3>
         <p className="max-w-[58ch] text-sm leading-relaxed text-muted">
-          Your session is saved. Detailed rubric scoring, synced audio playback,
-          and transcript reports are coming next.
+          Review your rubric scores, topic-by-topic feedback, synced call
+          recording, and full transcript.
         </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-separator pt-5">
         <Link
-          href="/interviews/new/resume"
+          href={`/interviews/${interview.id}/report`}
           className="keyboard-focus pressable inline-flex h-10 items-center justify-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90"
+        >
+          View report &amp; recording
+        </Link>
+        <Link
+          href="/interviews/new/resume"
+          className="keyboard-focus inline-flex h-10 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-secondary"
         >
           Start another interview
         </Link>
         <Link
           href="/dashboard"
-          className="keyboard-focus inline-flex h-10 items-center justify-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-secondary"
+          className="keyboard-focus text-link inline-flex h-10 items-center justify-center px-2 text-sm font-medium text-muted hover:text-foreground"
         >
           Back to dashboard
         </Link>

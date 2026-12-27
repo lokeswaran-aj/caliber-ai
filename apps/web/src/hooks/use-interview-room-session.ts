@@ -109,6 +109,7 @@ export function useInterviewRoomSession(interviewId: string) {
               queryKey: intakeQueryKeys.interviews(),
             });
             setUiPhase("idle");
+            router.replace(`/interviews/${interviewId}/report`);
             return;
           }
         } catch {
@@ -133,6 +134,11 @@ export function useInterviewRoomSession(interviewId: string) {
           void queryClient.invalidateQueries({
             queryKey: intakeQueryKeys.interviews(),
           });
+          if (closed.status === "completed") {
+            setUiPhase("idle");
+            router.replace(`/interviews/${interviewId}/report`);
+            return;
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -149,7 +155,7 @@ export function useInterviewRoomSession(interviewId: string) {
     return () => {
       cancelled = true;
     };
-  }, [interviewId, queryClient, uiPhase]);
+  }, [interviewId, queryClient, router, uiPhase]);
 
   const refreshInterviewFresh = useCallback(async () => {
     const fresh = await getInterview(interviewId);
@@ -290,6 +296,9 @@ export function useInterviewRoomSession(interviewId: string) {
       setLiveSession(null);
       setActionError(null);
       setUiPhase("idle");
+      if (updated.status === "completed") {
+        router.replace(`/interviews/${interviewId}/report`);
+      }
     },
     onError: (err) => {
       setActionError(getApiErrorMessage(err));
@@ -425,6 +434,11 @@ export function useInterviewRoomSession(interviewId: string) {
       setUiPhase("checking_disconnect");
       try {
         const fresh = await refreshInterviewFresh();
+        if (fresh.status === "completed") {
+          setUiPhase("idle");
+          router.replace(`/interviews/${interviewId}/report`);
+          return;
+        }
         setUiPhase(
           resolvePostDisconnectPhase({
             freshStatus: fresh.status,
@@ -436,7 +450,7 @@ export function useInterviewRoomSession(interviewId: string) {
         setUiPhase("idle");
       }
     },
-    [refreshInterviewFresh],
+    [interviewId, refreshInterviewFresh, router],
   );
 
   return {

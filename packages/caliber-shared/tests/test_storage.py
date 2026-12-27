@@ -38,7 +38,10 @@ def test_production_client_defaults_project_to_none_and_maps_auth_error() -> Non
     with patch("caliber_shared.storage.storage.Client") as mock_client_cls:
         store = ObjectStorage("prod-bucket")
         store._get_client()
-        mock_client_cls.assert_called_once_with(project=None)
+        mock_client_cls.assert_called_once_with(
+            project=None,
+            client_options={"scopes": ["https://www.googleapis.com/auth/cloud-platform"]},
+        )
 
     with patch(
         "caliber_shared.storage.storage.Client",
@@ -120,16 +123,30 @@ async def test_create_signed_upload_url_and_get_object_size() -> None:
         "http://127.0.0.1:4443/upload/storage/v1/b/caliber-local-bucket/o?uploadType=media&name="
     )
 
-    # 2. Cloud Run ADC credentials without sign_bytes use IAM signBlob parameters.
+    # 2. Cloud Run ADC credentials without sign_bytes upgrade devstorage-only scopes
+    # to cloud-platform before refreshing and using IAM signBlob parameters.
     class _AdcCreds:
-        service_account_email = "api@proj.iam.gserviceaccount.com"
-        token = "ya29.test-token"
+        def __init__(self, scopes: list[str] | None = None) -> None:
+            self.scopes = scopes
+            self.service_account_email = "api@proj.iam.gserviceaccount.com"
+            self.token = "ya29.test-token"
+            self.with_scopes_calls: list[list[str]] = []
+
+        def with_scopes(self, scopes: list[str]) -> _AdcCreds:
+            self.with_scopes_calls.append(list(scopes))
+            upgraded = _AdcCreds(scopes=list(scopes))
+            return upgraded
 
         def refresh(self, _req) -> None:
-            self.token = "ya29.refreshed"
+            self.token = (
+                "ya29.refreshed-cloud-platform"
+                if self.scopes == ["https://www.googleapis.com/auth/cloud-platform"]
+                else "ya29.insufficient-scope"
+            )
 
+    narrow_creds = _AdcCreds(scopes=["https://www.googleapis.com/auth/devstorage.full_control"])
     mock_client = MagicMock()
-    mock_client._credentials = _AdcCreds()
+    mock_client._credentials = narrow_creds
     mock_blob = MagicMock()
     mock_blob.generate_signed_url.return_value = "https://storage.googleapis.com/signed-put"
     mock_blob.size = 12_345
@@ -143,11 +160,26 @@ async def test_create_signed_upload_url_and_get_object_size() -> None:
     )
     assert prod_target.method == "PUT"
     assert prod_target.url == "https://storage.googleapis.com/signed-put"
+    assert narrow_creds.with_scopes_calls == [["https://www.googleapis.com/auth/cloud-platform"]]
     sign_kwargs = mock_blob.generate_signed_url.call_args.kwargs
     assert sign_kwargs["service_account_email"] == "api@proj.iam.gserviceaccount.com"
-    assert sign_kwargs["access_token"] == "ya29.refreshed"
+    assert sign_kwargs["access_token"] == "ya29.refreshed-cloud-platform"
     assert sign_kwargs["method"] == "PUT"
     assert sign_kwargs["content_type"] == "audio/mpeg"
+
+    # Credentials already carrying cloud-platform scope are refreshed directly.
+    broad_creds = _AdcCreds(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    mock_client._credentials = broad_creds
+    await prod_store.create_signed_upload_url(
+        "recordings/u1/iv1/recording.mp3",
+        content_type="audio/mpeg",
+        expiration_sec=600,
+    )
+    assert broad_creds.with_scopes_calls == []
+    assert (
+        mock_blob.generate_signed_url.call_args.kwargs["access_token"]
+        == "ya29.refreshed-cloud-platform"
+    )
 
     # 3. get_object_size reloads metadata and maps NotFound -> ObjectNotFoundError.
     assert await prod_store.get_object_size("recordings/u1/iv1/recording.mp3") == 12_345

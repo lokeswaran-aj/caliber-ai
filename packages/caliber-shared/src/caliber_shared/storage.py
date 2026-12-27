@@ -25,6 +25,14 @@ from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.cloud import storage
 from requests.exceptions import RequestException
 
+_CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+_IAM_SIGNING_SCOPES = frozenset(
+    {
+        _CLOUD_PLATFORM_SCOPE,
+        "https://www.googleapis.com/auth/iam",
+    }
+)
+
 
 class StorageError(RuntimeError):
     """Raised when an object storage operation fails unexpectedly."""
@@ -87,7 +95,13 @@ class ObjectStorage:
                         client_options={"api_endpoint": self.api_endpoint},
                     )
                 else:
-                    self._client = storage.Client(project=self.project)
+                    # Request cloud-platform scope so Cloud Run ADC tokens can both access
+                    # GCS and call IAM Credentials SignBlob for V4 signed URLs (the SDK's
+                    # default devstorage.* scopes fail SignBlob with 403 insufficient scope).
+                    self._client = storage.Client(
+                        project=self.project,
+                        client_options={"scopes": [_CLOUD_PLATFORM_SCOPE]},
+                    )
             except (GoogleAuthError, GoogleAPICallError, RequestException, OSError) as exc:
                 raise StorageError(f"Failed to initialize object storage client: {exc}") from exc
         return self._client
@@ -210,11 +224,17 @@ class ObjectStorage:
             # Cloud Run / GCE ADC credentials do not hold a local private key; refresh and sign
             # via the IAM Credentials API (roles/iam.serviceAccountTokenCreator on self).
             if creds is not None and not hasattr(creds, "sign_bytes"):
-                creds.refresh(GoogleAuthRequest())
-                sa_email = getattr(creds, "service_account_email", None)
-                if sa_email and getattr(creds, "token", None):
+                signing_creds = creds
+                cred_scopes = getattr(signing_creds, "scopes", None)
+                if hasattr(signing_creds, "with_scopes") and (
+                    not cred_scopes or not _IAM_SIGNING_SCOPES.intersection(cred_scopes)
+                ):
+                    signing_creds = signing_creds.with_scopes([_CLOUD_PLATFORM_SCOPE])
+                signing_creds.refresh(GoogleAuthRequest())
+                sa_email = getattr(signing_creds, "service_account_email", None)
+                if sa_email and getattr(signing_creds, "token", None):
                     sign_kwargs["service_account_email"] = sa_email
-                    sign_kwargs["access_token"] = creds.token
+                    sign_kwargs["access_token"] = signing_creds.token
             url = blob.generate_signed_url(**sign_kwargs)
             return SignedUploadTarget(
                 url=url,

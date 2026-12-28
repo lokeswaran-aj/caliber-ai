@@ -77,11 +77,13 @@ class InterviewTopic(SanitizedModel):
     key_concepts_to_probe: list[str] = Field(min_length=1)
     nudge_hints: list[str] = Field(min_length=1)
     target_minutes: int = Field(default=4, ge=1, le=20)
+    memory_id: OptionalText = Field(default=None)
 
 
 class MemoryProbe(SanitizedModel):
     """A past mistake remembered from an earlier mock round to re-test today."""
 
+    memory_id: OptionalText = Field(default=None)
     topic: str = Field(min_length=1)
     past_mistake: str = Field(min_length=1)
     expected_mastery: str = Field(min_length=1)
@@ -162,6 +164,12 @@ class InterviewTopicDraft(SanitizedModel):
     target_minutes: OptionalMinutes = Field(
         default=4,
         description="Suggested minutes to spend on this topic.",
+    )
+    memory_id: OptionalText = Field(
+        default=None,
+        description=(
+            "Exact memory_id from <past_mistakes> when category is 'memory_probe', else null."
+        ),
     )
 
 

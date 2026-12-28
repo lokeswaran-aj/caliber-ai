@@ -469,3 +469,75 @@ def test_interview_report_draft_handles_non_finite_floats_without_overflow() -> 
     assert draft.topics[0].nudge_count is None
     assert draft.topics[0].stuck_count is None
     assert draft.topics[0].evidence[0].turn_index is None
+
+
+def test_memory_schemas_are_backward_compatible_with_module5_payloads() -> None:
+    from caliber_shared.schemas import (
+        InterviewBrief,
+        InterviewReportData,
+        MemoryFinding,
+        MemoryProbe,
+        MemoryResolution,
+    )
+
+    legacy_brief = InterviewBrief.model_validate(
+        {
+            "brief_id": "legacy-1",
+            "candidate_name": "Aarav",
+            "role_title": "Backend Engineer",
+            "company_context": "Caliber",
+            "candidate_summary": "Python engineer.",
+            "topics": [
+                {
+                    "id": "t1",
+                    "category": "memory_probe",
+                    "title": "Idempotency",
+                    "opening_question": "How do you dedupe webhooks?",
+                    "key_concepts_to_probe": ["UNIQUE constraint"],
+                    "nudge_hints": ["Check concurrent inserts."],
+                }
+            ],
+            "past_mistakes": [
+                {
+                    "topic": "Idempotency",
+                    "past_mistake": "Used SELECT before INSERT.",
+                    "expected_mastery": "Use DB UNIQUE constraint.",
+                }
+            ],
+        }
+    )
+    assert legacy_brief.topics[0].memory_id is None
+    assert legacy_brief.past_mistakes[0].memory_id is None
+
+    probe = MemoryProbe(
+        memory_id="mem-1",
+        topic="Idempotency",
+        past_mistake="Missed UNIQUE constraint.",
+        expected_mastery="Use UNIQUE + ON CONFLICT.",
+    )
+    assert probe.memory_id == "mem-1"
+
+    report = InterviewReportData(
+        overall_score=80,
+        verdict="hire",
+        executive_summary="Solid engineering depth.",
+        rubric=RubricScores(technical_depth=4, problem_solving=4, communication=4),
+        extracted_memories=[
+            MemoryFinding(
+                topic="Postgres Deadlocks",
+                past_mistake="Missed deterministic lock ordering.",
+                expected_mastery="Lock rows in deterministic key order.",
+                topic_id="t2",
+            )
+        ],
+        memory_resolutions=[
+            MemoryResolution(
+                memory_id="mem-1",
+                topic="Idempotency",
+                resolved=True,
+                evidence_note="Explained UNIQUE + ON CONFLICT clearly.",
+            )
+        ],
+    )
+    assert len(report.extracted_memories) == 1
+    assert report.memory_resolutions[0].resolved is True

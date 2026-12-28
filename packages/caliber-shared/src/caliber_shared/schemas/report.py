@@ -91,6 +91,24 @@ class TopicEvaluation(SanitizedModel):
     evidence: list[EvidenceMoment] = Field(default_factory=list)
 
 
+class MemoryFinding(SanitizedModel):
+    """Concrete technical gap extracted from an interview for cross-session memory."""
+
+    topic: CleanText = Field(min_length=1, max_length=160)
+    past_mistake: CleanText = Field(min_length=1, max_length=500)
+    expected_mastery: CleanText = Field(min_length=1, max_length=500)
+    topic_id: OptionalText = Field(default=None)
+
+
+class MemoryResolution(SanitizedModel):
+    """Outcome for a remembered past mistake probed during this interview."""
+
+    memory_id: OptionalText = Field(default=None)
+    topic: CleanText = Field(min_length=1, max_length=160)
+    resolved: bool
+    evidence_note: CleanText = Field(min_length=1, max_length=280)
+
+
 class InterviewReportData(SanitizedModel):
     """Strict, validated post-interview evaluation report stored in ``interview_reports``."""
 
@@ -104,6 +122,8 @@ class InterviewReportData(SanitizedModel):
     total_nudges: int = Field(default=0, ge=0)
     total_stuck: int = Field(default=0, ge=0)
     next_round_focus: CleanStringList = Field(default_factory=list)
+    extracted_memories: list[MemoryFinding] = Field(default_factory=list)
+    memory_resolutions: list[MemoryResolution] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +166,24 @@ class TopicEvaluationDraft(SanitizedModel):
     ] = Field(default_factory=list)
 
 
+class MemoryFindingDraft(SanitizedModel):
+    """Lenient technical gap draft parsed from the evaluator LLM."""
+
+    topic: OptionalText = None
+    past_mistake: OptionalText = None
+    expected_mastery: OptionalText = None
+    topic_id: OptionalText = None
+
+
+class MemoryResolutionDraft(SanitizedModel):
+    """Lenient memory resolution assessment parsed from the evaluator LLM."""
+
+    memory_id: OptionalText = None
+    topic: OptionalText = None
+    resolved: LenientBool = None
+    evidence_note: OptionalText = None
+
+
 class InterviewReportDraft(SanitizedModel):
     """Lenient draft output produced by ``sarvam-105b`` before strict normalization."""
 
@@ -163,6 +201,14 @@ class InterviewReportDraft(SanitizedModel):
         BeforeValidator(none_to_empty_list),
     ] = Field(default_factory=list)
     next_round_focus: CleanStringList = Field(default_factory=list)
+    extracted_memories: Annotated[
+        list[MemoryFindingDraft],
+        BeforeValidator(none_to_empty_list),
+    ] = Field(default_factory=list)
+    memory_resolutions: Annotated[
+        list[MemoryResolutionDraft],
+        BeforeValidator(none_to_empty_list),
+    ] = Field(default_factory=list)
 
     def has_usable_content(self) -> bool:
         """Return True only when the LLM populated evaluation fields (not an empty stub)."""

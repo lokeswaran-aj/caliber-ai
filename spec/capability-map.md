@@ -10,7 +10,7 @@
 | 3 | `resume-jd-intake` *(Done)* | Docker Compose (`fake-gcs-server`, `redis:7-alpine`), `packages/caliber-shared` (`ExtractedResume`, `ExtractedJobDescription`, `InterviewBrief`, Doc AI schema helper, GCS-compatible `ObjectStorage`), `resumes` / `job_descriptions` / `interviews` tables, ARQ background worker, Resume & JD PDF extraction (Sarvam Document AI `extract`) + JD URL scraping (Firecrawl, blocking LinkedIn) + `sarvam-105b` dynamic interview plan generator, Demo Quick-Fill presets, Resume + JD setup & plan preview UI | `web-auth-foundation`, `voice-agent` | Day 2–3 |
 | 4 | `live-interview-room` *(Done)* | LiveKit room creation + join/rejoin token + explicit agent dispatch (`apps/api`), blind pre-call mic/speaker check & Zoom-style LiveKit voice room UI (`apps/web`: visualizer, timer, mute, device switcher, toggleable `CC` captions, confirmed end call — no phase/topic indicator), `apps/agent` wired to fetch real `InterviewBrief` via `GET /internal/interviews/{id}/context` with 60s reconnect grace & `/ended` callback, plus GCP Terraform env/secret parity | `resume-jd-intake`, `voice-agent` | Day 3 |
 | 5 | `recording-and-report` *(Done)* | `apps/agent` posts transcript/events to `POST /internal/interviews/{id}/complete` then streams `recording.mp3` directly to GCS via signed upload URL (`POST /internal/interviews/{id}/recording/upload-url` + `/finalize`), `transcript_turns` / `interview_events` / `interview_reports` tables, ARQ `sarvam-105b` evaluation job with >=50% session eligibility gate (nudge/stuck counts, grounded timestamps, verbatim quotes, ideal answers, rubric), Dashboard history + Report Page with clickable timestamp-synced HTML5 audio player | `live-interview-room` | Day 4 |
-| 6 | `memory-retakes` | `user_memories` table, post-call mistake extraction & resolution in evaluation worker, planner injects active memories into Round 2 `InterviewBrief.past_mistakes`, Retake flow & mistake-progress UI | `recording-and-report` | Day 4–5 |
+| 6 | `memory-retakes` *(Done)* | `user_memories` table + `interviews` retake lineage (`parent_interview_id`, `round_number`), post-call mistake extraction & mastery-gated resolution in `evaluate_interview_job`, planner injects active memories as `memory_probe` topics + `InterviewBrief.past_mistakes` (with `memory_id` agent matching), `POST /api/interviews/{id}/retake` & `/api/memories` CRUD, Report retake/score-delta/memory-impact UI & Dashboard mistake-progress ledger | `recording-and-report` | Day 4–5 |
 | 7 | `gcp-deploy` | Production Dockerfiles (`web`, `api`, `worker`, `agent`), production CSP/HSTS headers, GCP Cloud SQL + GCS + Cloud Run + Agent deployment, live end-to-end smoke test | `memory-retakes` | Day 5 (Dec 30) |
 
 ## Build Order
@@ -24,7 +24,7 @@
 - `resume-jd-intake` → [SPEC-resume-jd-intake.md](./SPEC-resume-jd-intake.md) *(shipped)*
 - `live-interview-room` → [SPEC-live-interview-room.md](./SPEC-live-interview-room.md) *(shipped)*
 - `recording-and-report` → [SPEC-recording-and-report.md](./SPEC-recording-and-report.md) *(shipped)*
-- `memory-retakes` → `spec/SPEC-memory-retakes.md` *(upcoming)*
+- `memory-retakes` → [SPEC-memory-retakes.md](./SPEC-memory-retakes.md) *(shipped)*
 - `gcp-deploy` → `spec/SPEC-gcp-deploy.md` *(upcoming)*
 
 ## Stretch Modules (Deferred Until Core V1 Ships)

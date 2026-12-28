@@ -11,7 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from caliber_api.models import DocumentStatus, Interview, InterviewStatus, JobDescription, Resume
 from caliber_api.models.common import utcnow
-from caliber_api.services import SarvamExtractor, generate_interview_brief
+from caliber_api.services import (
+    SarvamExtractor,
+    generate_interview_brief,
+    load_active_memory_probes,
+)
 from caliber_api.worker.common import mark_row_failed, run_worker_job
 from caliber_shared.schemas import ExtractedJobDescription, ExtractedResume, InterviewBrief
 
@@ -40,6 +44,7 @@ async def generate_interview_plan_job(ctx: dict[str, Any], interview_id_str: str
                 updated_at=utcnow(),
             )
             .returning(
+                Interview.user_id,
                 Interview.resume_id,
                 Interview.job_description_id,
                 Interview.target_duration_min,
@@ -54,9 +59,10 @@ async def generate_interview_plan_job(ctx: dict[str, Any], interview_id_str: str
             )
             return
 
-        resume_id, jd_id, target_duration_min = claimed
+        user_id, resume_id, jd_id, target_duration_min = claimed
         resume_row = await session.get(Resume, resume_id) if resume_id is not None else None
         jd_row = await session.get(JobDescription, jd_id) if jd_id is not None else None
+        active_memories = await load_active_memory_probes(session, user_id)
         await session.commit()
 
     if (
@@ -106,6 +112,7 @@ async def generate_interview_plan_job(ctx: dict[str, Any], interview_id_str: str
             resume=extracted_resume,
             job_description=extracted_jd,
             target_duration_min=target_duration_min,
+            active_memories=active_memories,
         )
 
     async def _persist(brief: InterviewBrief) -> None:

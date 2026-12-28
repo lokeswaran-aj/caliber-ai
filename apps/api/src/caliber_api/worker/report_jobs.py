@@ -22,6 +22,7 @@ from caliber_api.services import (
     SarvamExtractor,
     TurnRecord,
     evaluate_interview_transcript,
+    sync_memories_from_report,
 )
 from caliber_api.worker.common import mark_row_failed, run_worker_job
 from caliber_shared.schemas import InterviewBrief, InterviewReportData
@@ -173,11 +174,28 @@ async def evaluate_interview_job(ctx: dict[str, Any], interview_id_str: str) -> 
                     updated_at=utcnow(),
                 )
             )
-            await session.commit()
             if not res.rowcount:
+                await session.commit()
                 logger.warning(
                     "Skipped stale report write for %s (claim superseded or row removed).",
                     report_id,
+                )
+                return
+
+            sync_summary = await sync_memories_from_report(
+                session,
+                user_id=interview_row.user_id,
+                interview_id=interview_id,
+                report_data=report_data,
+            )
+            await session.commit()
+            if sync_summary.created or sync_summary.reinforced or sync_summary.resolved:
+                logger.info(
+                    "Synced memories for interview %s (created=%d, reinforced=%d, resolved=%d).",
+                    interview_id,
+                    sync_summary.created,
+                    sync_summary.reinforced,
+                    sync_summary.resolved,
                 )
 
     await run_worker_job(

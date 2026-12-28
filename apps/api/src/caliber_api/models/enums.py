@@ -35,6 +35,14 @@ class ReportStatus(StrEnum):
     FAILED = "failed"
 
 
+class MemoryStatus(StrEnum):
+    """Lifecycle status for a cross-session technical weakness memory."""
+
+    ACTIVE = "active"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+
+
 class ResumeSourceType(StrEnum):
     """Origin of a stored resume row."""
 

@@ -6,7 +6,17 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    desc,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -24,6 +34,7 @@ class Interview(Base):
         Index("ix_interviews_user_id_created_at_desc", "user_id", desc("created_at")),
         Index("ix_interviews_resume_id", "resume_id"),
         Index("ix_interviews_job_description_id", "job_description_id"),
+        Index("ix_interviews_parent_interview_id", "parent_interview_id"),
         UniqueConstraint("livekit_room_name", name="uq_interviews_livekit_room_name"),
     )
 
@@ -42,6 +53,17 @@ class Interview(Base):
         PGUUID(as_uuid=True),
         ForeignKey("job_descriptions.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    parent_interview_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("interviews.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    round_number: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
     )
     role_title: Mapped[str] = mapped_column(String(255), nullable=False)
     company_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

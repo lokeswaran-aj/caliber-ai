@@ -24,6 +24,13 @@ from caliber_api.services.livekit_service import (
     LiveKitUnavailableError,
     get_livekit_service,
 )
+from caliber_api.services.memory_service import (
+    MemorySyncSummary,
+    are_topics_similar,
+    load_active_memory_probes,
+    normalize_memory_topic,
+    sync_memories_from_report,
+)
 from caliber_api.services.pdf_intake import (
     ValidatedPdfUpload,
     build_document_gcs_key,
@@ -43,11 +50,13 @@ __all__ = [
     "LiveKitService",
     "LiveKitServiceDep",
     "LiveKitUnavailableError",
+    "MemorySyncSummary",
     "NonRetryableExtractionError",
     "SarvamExtractor",
     "TransientExtractionError",
     "TurnRecord",
     "ValidatedPdfUpload",
+    "are_topics_similar",
     "build_document_gcs_key",
     "check_evaluation_eligibility",
     "evaluate_interview_transcript",
@@ -55,9 +64,12 @@ __all__ = [
     "get_demo_preset",
     "get_livekit_service",
     "list_demo_presets",
+    "load_active_memory_probes",
+    "normalize_memory_topic",
     "normalize_plan_draft_to_brief",
     "normalize_report_draft",
     "sanitize_filename",
+    "sync_memories_from_report",
     "validate_jd_url",
     "validate_pdf_upload",
 ]

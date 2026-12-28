@@ -93,7 +93,10 @@ async def pg_engine(pg_test_database_url: str) -> AsyncIterator[AsyncEngine]:
     finally:
         async with engine.begin() as conn:
             await conn.execute(
-                text('TRUNCATE TABLE interviews, resumes, job_descriptions, "user" CASCADE')
+                text(
+                    "TRUNCATE TABLE user_memories, interviews, resumes, "
+                    'job_descriptions, "user" CASCADE'
+                )
             )
         await engine.dispose()
 

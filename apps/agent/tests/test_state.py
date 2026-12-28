@@ -329,3 +329,42 @@ async def test_build_voice_session_sanitizes_comma_and_semicolon_keyterms_for_sa
         assert "FastAPI" in configured_keyterms
     finally:
         await session.aclose()
+
+
+def test_build_technical_instructions_matches_memory_probe_by_memory_id(
+    sample_brief: InterviewBrief,
+) -> None:
+    from caliber_agent.fixtures import InterviewTopic, MemoryProbe
+    from caliber_agent.prompts import build_technical_instructions
+
+    brief = sample_brief.model_copy(
+        update={
+            "topics": [
+                InterviewTopic(
+                    id="mem-topic-1",
+                    category="memory_probe",
+                    title="Idempotency Keys",
+                    opening_question="How do you dedupe duplicate payment webhooks?",
+                    key_concepts_to_probe=["UNIQUE constraint"],
+                    nudge_hints=["Think about concurrent inserts."],
+                    target_minutes=5,
+                    memory_id="mem-uuid-42",
+                )
+            ],
+            "past_mistakes": [
+                MemoryProbe(
+                    memory_id="mem-uuid-42",
+                    topic="Idempotent Retries Under Concurrency",
+                    past_mistake="Used SELECT before INSERT without a DB UNIQUE constraint.",
+                    expected_mastery="Enforce atomically via Postgres UNIQUE + ON CONFLICT.",
+                )
+            ],
+        }
+    )
+    state = InterviewState(brief=brief)
+    state.start_technical()
+
+    instructions = build_technical_instructions(state)
+    assert "Remembered Past Mistake (Cross-Interview Memory):" in instructions
+    assert "Used SELECT before INSERT without a DB UNIQUE constraint." in instructions
+    assert "Enforce atomically via Postgres UNIQUE + ON CONFLICT." in instructions

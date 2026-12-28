@@ -17,7 +17,9 @@ def test_include_name_excludes_better_auth_tables(table_name: str) -> None:
     assert alembic_include_name(table_name, "table", {}) is False
 
 
-@pytest.mark.parametrize("table_name", ["resumes", "interviews", "transcript_turns"])
+@pytest.mark.parametrize(
+    "table_name", ["resumes", "interviews", "transcript_turns", "user_memories"]
+)
 def test_include_name_allows_app_tables(table_name: str) -> None:
     assert alembic_include_name(table_name, "table", {}) is True
 

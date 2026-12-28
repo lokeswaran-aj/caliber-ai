@@ -24,6 +24,7 @@ from caliber_api.routes import (
     interviews,
     job_descriptions,
     me,
+    memories,
     resumes,
 )
 from caliber_api.services.livekit_service import LiveKitService
@@ -93,4 +94,5 @@ app.include_router(resumes.router)
 app.include_router(job_descriptions.router)
 app.include_router(demo.router)
 app.include_router(interviews.router)
+app.include_router(memories.router)
 app.include_router(internal_interviews.router)

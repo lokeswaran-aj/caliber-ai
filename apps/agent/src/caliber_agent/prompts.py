@@ -68,10 +68,16 @@ Voice & Delivery Rules:
 
 
 def _find_matching_memory(state: InterviewState, topic: InterviewTopic) -> MemoryProbe | None:
-    """Return a remembered past mistake matching this topic's title, if any."""
-    topic_lower = topic.title.lower()
+    """Return a remembered past mistake matching this topic's memory_id or title, if any."""
+    if topic.memory_id:
+        target_id = topic.memory_id.strip()
+        for memory in state.brief.past_mistakes:
+            if memory.memory_id and memory.memory_id.strip() == target_id:
+                return memory
+
+    topic_lower = topic.title.strip().lower()
     for memory in state.brief.past_mistakes:
-        if memory.topic.lower() == topic_lower:
+        if memory.topic.strip().lower() == topic_lower:
             return memory
     return None
 

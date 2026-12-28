@@ -1,5 +1,6 @@
 "use client";
 
+import { MemoryUpdatesSection } from "@/components/report/memory-updates-section";
 import {
   formatDurationLabel,
   getRubricItems,
@@ -12,18 +13,26 @@ export interface ReportSummarySectionProps {
   report: InterviewReportData;
   durationSec: number | null;
   targetDurationMin: number;
+  parentScore?: number | null;
+  parentRoundNumber?: number | null;
 }
 
 export function ReportSummarySection({
   report,
   durationSec,
   targetDurationMin,
+  parentScore = null,
+  parentRoundNumber = null,
 }: ReportSummarySectionProps) {
   const verdict = getVerdictMeta(report.verdict);
   const rubricItems = getRubricItems(report.rubric);
   const durationLabel = formatDurationLabel(durationSec);
   const coveredCount = report.topics.filter((t) => t.covered).length;
   const totalTopics = report.topics.length;
+  const scoreDelta =
+    parentScore !== null && parentScore !== undefined
+      ? report.overall_score - parentScore
+      : null;
 
   return (
     <section aria-labelledby="report-summary-heading" className="space-y-8">
@@ -48,13 +57,33 @@ export function ReportSummarySection({
             </h2>
           </div>
 
-          <div className="flex items-baseline gap-1 text-right">
-            <span className="type-display font-[var(--font-special-gothic)] text-5xl tabular-nums text-foreground sm:text-6xl">
-              {report.overall_score}
-            </span>
-            <span className="font-mono text-sm tabular-nums text-muted">
-              /100
-            </span>
+          <div className="flex flex-col items-end text-right">
+            <div className="flex items-baseline gap-1">
+              <span className="type-display font-[var(--font-special-gothic)] text-5xl tabular-nums text-foreground sm:text-6xl">
+                {report.overall_score}
+              </span>
+              <span className="font-mono text-sm tabular-nums text-muted">
+                /100
+              </span>
+            </div>
+            {scoreDelta !== null ? (
+              <span
+                className={`mt-1 font-mono text-xs font-medium tabular-nums ${
+                  scoreDelta > 0
+                    ? "text-success"
+                    : scoreDelta < 0
+                      ? "text-danger"
+                      : "text-muted"
+                }`}
+              >
+                {scoreDelta > 0
+                  ? `+${scoreDelta}`
+                  : scoreDelta < 0
+                    ? `−${Math.abs(scoreDelta)}`
+                    : "±0"}{" "}
+                vs Round {parentRoundNumber ?? 1}
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -227,6 +256,12 @@ export function ReportSummarySection({
           </ol>
         </div>
       ) : null}
+
+      {/* Cross-interview memory updates */}
+      <MemoryUpdatesSection
+        extractedMemories={report.extracted_memories}
+        memoryResolutions={report.memory_resolutions}
+      />
     </section>
   );
 }

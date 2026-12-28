@@ -12,10 +12,12 @@ import {
   type InterviewSummary,
   isReportPendingStatus,
   listInterviews,
+  retakeInterview,
 } from "@/lib/intake-api";
 import { Alert, Button, Chip, Skeleton } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
@@ -88,13 +90,31 @@ function CompletedReportBadge({
 }
 
 export function RecentInterviewsCard() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [retakeError, setRetakeError] = useState<string | null>(null);
 
   const interviewsQuery = useQuery({
     queryKey: intakeQueryKeys.interviews(),
     queryFn: ({ signal }) => listInterviews(signal),
     refetchInterval: getListPollInterval,
+  });
+
+  const retakeMutation = useMutation({
+    mutationFn: async (interviewId: string) => {
+      setRetakeError(null);
+      return retakeInterview(interviewId);
+    },
+    onSuccess: (created) => {
+      void queryClient.invalidateQueries({
+        queryKey: intakeQueryKeys.interviews(),
+      });
+      router.push(`/interviews/${created.id}`);
+    },
+    onError: (err) => {
+      setRetakeError(getApiErrorMessage(err));
+    },
   });
 
   const deleteMutation = useMutation({
@@ -119,6 +139,9 @@ export function RecentInterviewsCard() {
   const interviews: InterviewSummary[] = interviewsQuery.data ?? [];
   const deletingId = deleteMutation.isPending
     ? (deleteMutation.variables ?? null)
+    : null;
+  const retakingId = retakeMutation.isPending
+    ? (retakeMutation.variables ?? null)
     : null;
 
   return (
@@ -150,6 +173,16 @@ export function RecentInterviewsCard() {
           <Alert.Content>
             <Alert.Title>Could not delete the interview</Alert.Title>
             <Alert.Description>{deleteError}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+
+      {retakeError ? (
+        <Alert status="danger" role="alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Could not start retake round</Alert.Title>
+            <Alert.Description>{retakeError}</Alert.Description>
           </Alert.Content>
         </Alert>
       ) : null}
@@ -213,7 +246,7 @@ export function RecentInterviewsCard() {
             <div>
               <div
                 aria-hidden="true"
-                className="hidden items-center gap-4 border-b border-separator pb-2 text-xs font-medium text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_10rem]"
+                className="hidden items-center gap-4 border-b border-separator pb-2 text-xs font-medium text-muted sm:grid sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_13.5rem]"
               >
                 <span>Role</span>
                 <span>Length</span>
@@ -228,11 +261,14 @@ export function RecentInterviewsCard() {
                     interview.status === "completed"
                       ? `/interviews/${interview.id}/report`
                       : `/interviews/${interview.id}`;
+                  const canQuickRetake =
+                    interview.status === "completed" &&
+                    Boolean(interview.resume_id && interview.job_description_id);
 
                   return (
                     <li
                       key={interview.id}
-                      className="grid grid-cols-1 items-center gap-2 py-3 transition-colors hover:bg-surface-secondary/40 sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_10rem] sm:gap-4"
+                      className="grid grid-cols-1 items-center gap-2 py-3 transition-colors hover:bg-surface-secondary/40 sm:grid-cols-[minmax(0,1fr)_5rem_5.5rem_13.5rem] sm:gap-4"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -242,6 +278,11 @@ export function RecentInterviewsCard() {
                           >
                             {interview.role_title}
                           </Link>
+                          {interview.round_number > 1 ? (
+                            <span className="inline-flex items-center rounded bg-from-memory px-1.5 py-0.5 font-mono text-[10px] font-medium text-from-memory-ink">
+                              Round {interview.round_number}
+                            </span>
+                          ) : null}
                           {interview.status === "completed" ? (
                             <CompletedReportBadge interview={interview} />
                           ) : interview.status !== "ready" ? (
@@ -275,12 +316,26 @@ export function RecentInterviewsCard() {
                         >
                           {getInterviewActionLabel(interview.status)}
                         </Link>
+                        {canQuickRetake ? (
+                          <button
+                            type="button"
+                            disabled={retakingId !== null || deletingId !== null}
+                            onClick={() => retakeMutation.mutate(interview.id)}
+                            className="keyboard-focus text-link rounded-sm text-sm font-medium text-muted hover:text-foreground disabled:opacity-50"
+                          >
+                            {retakingId === interview.id
+                              ? "Retaking…"
+                              : "Retake"}
+                          </button>
+                        ) : null}
                         {interview.status !== "in_progress" ? (
                           <ConfirmDeleteButton
                             itemName={interview.role_title}
                             itemKind="interview"
                             isPending={deletingId === interview.id}
-                            isDisabled={deletingId !== null}
+                            isDisabled={
+                              deletingId !== null || retakingId !== null
+                            }
                             onConfirm={() =>
                               deleteMutation.mutate(interview.id)
                             }

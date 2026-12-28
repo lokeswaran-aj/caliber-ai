@@ -317,6 +317,14 @@ export function PreCallLobby({
               </dd>
             </div>
           ) : null}
+          {interview.round_number > 1 ? (
+            <div className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="text-muted">Round</dt>
+              <dd className="text-right font-medium tabular-nums text-foreground">
+                Round {interview.round_number} (Retake)
+              </dd>
+            </div>
+          ) : null}
           <div className="flex items-baseline justify-between gap-4 py-2.5">
             <dt className="text-muted">Target length</dt>
             <dd className="text-right font-medium tabular-nums text-foreground">

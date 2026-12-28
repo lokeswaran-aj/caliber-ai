@@ -38,6 +38,7 @@ export type TopicCategory =
   | "resume_deep_dive"
   | "jd_technical"
   | "memory_probe";
+export type MemoryStatus = "active" | "resolved" | "dismissed";
 export type IntakeStatus = DocumentStatus | InterviewStatus;
 
 export interface ResumeBasics {
@@ -168,6 +169,8 @@ export interface InterviewSummary {
   id: string;
   resume_id: string | null;
   job_description_id: string | null;
+  parent_interview_id: string | null;
+  round_number: number;
   role_title: string;
   company_name: string | null;
   target_duration_min: number;
@@ -212,6 +215,20 @@ export interface TopicEvaluation {
   evidence: EvidenceMoment[];
 }
 
+export interface MemoryFinding {
+  topic: string;
+  past_mistake: string;
+  expected_mastery: string;
+  topic_id: string | null;
+}
+
+export interface MemoryResolution {
+  memory_id: string | null;
+  topic: string;
+  resolved: boolean;
+  evidence_note: string;
+}
+
 export interface InterviewReportData {
   overall_score: number;
   verdict: ReportVerdict;
@@ -223,6 +240,8 @@ export interface InterviewReportData {
   total_nudges: number;
   total_stuck: number;
   next_round_focus: string[];
+  extracted_memories?: MemoryFinding[];
+  memory_resolutions?: MemoryResolution[];
 }
 
 export interface TranscriptTurn {
@@ -246,6 +265,11 @@ export interface InterviewEvent {
 
 export interface InterviewReportResponse {
   interview_id: string;
+  parent_interview_id: string | null;
+  round_number: number;
+  parent_score: number | null;
+  parent_round_number: number | null;
+  can_retake: boolean;
   role_title: string;
   company_name: string | null;
   target_duration_min: number;
@@ -262,6 +286,42 @@ export interface InterviewReportResponse {
   report: InterviewReportData | null;
   turns: TranscriptTurn[];
   events: InterviewEvent[];
+}
+
+export interface UserMemory {
+  id: string;
+  topic: string;
+  past_mistake: string;
+  expected_mastery: string;
+  status: MemoryStatus;
+  occurrence_count: number;
+  source_interview_id: string | null;
+  source_role_title: string | null;
+  source_company_name: string | null;
+  resolved_interview_id: string | null;
+  resolved_role_title: string | null;
+  resolved_company_name: string | null;
+  last_seen_interview_id: string | null;
+  last_seen_at: string;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryCounts {
+  active: number;
+  resolved: number;
+  dismissed: number;
+  total: number;
+}
+
+export interface MemoryListResponse {
+  items: UserMemory[];
+  counts: MemoryCounts;
+}
+
+export interface RetakeInterviewPayload {
+  target_duration_min?: number;
 }
 
 export interface InterviewDetail extends InterviewSummary {
@@ -305,6 +365,9 @@ export const intakeQueryKeys = {
   interviews: () => ["interviews"] as const,
   interview: (id: string) => ["interviews", id] as const,
   interviewReport: (id: string) => ["interviews", id, "report"] as const,
+  memories: () => ["memories"] as const,
+  memoriesByStatus: (status: MemoryStatus | "all") =>
+    ["memories", status] as const,
 };
 
 export function isReportPendingStatus(
@@ -687,4 +750,45 @@ export async function retryInterviewReport(
     `/api/interviews/${interviewId}/report/retry`,
   );
   return data;
+}
+
+export async function retakeInterview(
+  interviewId: string,
+  payload?: RetakeInterviewPayload,
+): Promise<InterviewDetail> {
+  const { data } = await apiClient.post<InterviewDetail>(
+    `/api/interviews/${interviewId}/retake`,
+    payload ?? {},
+  );
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Cross-Session Memories API
+// ---------------------------------------------------------------------------
+
+export async function listMemories(
+  status?: MemoryStatus,
+  signal?: AbortSignal,
+): Promise<MemoryListResponse> {
+  const { data } = await apiClient.get<MemoryListResponse>("/api/memories", {
+    params: status ? { status } : undefined,
+    signal,
+  });
+  return data;
+}
+
+export async function updateMemoryStatus(
+  memoryId: string,
+  status: MemoryStatus,
+): Promise<UserMemory> {
+  const { data } = await apiClient.patch<UserMemory>(
+    `/api/memories/${memoryId}`,
+    { status },
+  );
+  return data;
+}
+
+export async function deleteMemory(memoryId: string): Promise<void> {
+  await apiClient.delete(`/api/memories/${memoryId}`);
 }

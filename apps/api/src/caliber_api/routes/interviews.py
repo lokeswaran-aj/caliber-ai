@@ -64,6 +64,12 @@ class CreateInterviewRequest(BaseModel):
     target_duration_min: int = Field(default=15, ge=5, le=45)
 
 
+class RetakeInterviewRequest(BaseModel):
+    """Optional overrides when starting a follow-up retake round from a completed interview."""
+
+    target_duration_min: int | None = Field(default=None, ge=5, le=45)
+
+
 class JoinInterviewRequest(BaseModel):
     """Payload sent when entering or rejoining a live interview room."""
 
@@ -93,6 +99,8 @@ class InterviewSummaryResponse(BaseModel):
     id: UUID
     resume_id: UUID | None = None
     job_description_id: UUID | None = None
+    parent_interview_id: UUID | None = None
+    round_number: int = 1
     role_title: str
     company_name: str | None = None
     target_duration_min: int
@@ -148,6 +156,11 @@ class InterviewReportResponse(BaseModel):
     """Full post-interview report, audio availability, transcript turns, and topic events."""
 
     interview_id: UUID
+    parent_interview_id: UUID | None = None
+    round_number: int = 1
+    parent_score: int | None = None
+    parent_round_number: int | None = None
+    can_retake: bool = False
     role_title: str
     company_name: str | None = None
     target_duration_min: int
@@ -234,6 +247,8 @@ def serialize_interview_detail(
         id=row.id,
         resume_id=row.resume_id,
         job_description_id=row.job_description_id,
+        parent_interview_id=row.parent_interview_id,
+        round_number=row.round_number,
         role_title=row.role_title,
         company_name=row.company_name,
         target_duration_min=row.target_duration_min,
@@ -332,6 +347,94 @@ async def create_interview(
     return serialize_interview_detail(row)
 
 
+@router.post(
+    "/{interview_id}/retake",
+    response_model=InterviewDetailResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retake_interview(
+    interview_id: UUID,
+    user: CurrentUserDep,
+    db: DbSessionDep,
+    job_queue: JobQueueDep,
+    payload: Annotated[RetakeInterviewRequest | None, Body()] = None,
+) -> InterviewDetailResponse:
+    """Start Round N+1 from a completed interview's Resume & JD, injecting active memories."""
+    parent = await get_owned_or_404(db, Interview, interview_id, user.user_id, "Interview")
+    if parent.status != InterviewStatus.COMPLETED.value:
+        raise APIError(
+            status_code=409,
+            code="INTERVIEW_NOT_COMPLETED",
+            message="Finish this interview before starting a retake round.",
+        )
+
+    if parent.resume_id is None or parent.job_description_id is None:
+        raise APIError(
+            status_code=409,
+            code="SOURCE_DOCUMENTS_UNAVAILABLE",
+            message=(
+                "The resume or job description from this interview is no longer available. "
+                "Start a new interview to pick fresh documents."
+            ),
+        )
+
+    resume = await db.scalar(
+        select(Resume).where(Resume.id == parent.resume_id, Resume.user_id == user.user_id)
+    )
+    jd = await db.scalar(
+        select(JobDescription).where(
+            JobDescription.id == parent.job_description_id,
+            JobDescription.user_id == user.user_id,
+        )
+    )
+    if (
+        resume is None
+        or resume.status != DocumentStatus.READY.value
+        or not resume.extracted_json
+        or jd is None
+        or jd.status != DocumentStatus.READY.value
+        or not jd.extracted_json
+    ):
+        raise APIError(
+            status_code=409,
+            code="SOURCE_DOCUMENTS_UNAVAILABLE",
+            message=(
+                "The resume or job description from this interview is no longer ready. "
+                "Start a new interview to select updated documents."
+            ),
+        )
+
+    await enforce_active_job_limit(db, user.user_id, lock=True)
+
+    body = payload or RetakeInterviewRequest()
+    target_duration_min = body.target_duration_min or parent.target_duration_min
+    role_title, company_name = _extract_role_and_company(jd.extracted_json)
+
+    retake_id = uuid4()
+    row = Interview(
+        id=retake_id,
+        user_id=user.user_id,
+        resume_id=resume.id,
+        job_description_id=jd.id,
+        parent_interview_id=parent.id,
+        round_number=max(1, parent.round_number) + 1,
+        role_title=role_title,
+        company_name=company_name,
+        target_duration_min=target_duration_min,
+        status=InterviewStatus.QUEUED.value,
+    )
+    db.add(row)
+    await commit_for_user(db)
+
+    await enqueue_or_fail_row(
+        session=db,
+        model_cls=Interview,
+        row_id=retake_id,
+        enqueue_fn=job_queue.enqueue_generate_interview_plan,
+    )
+    return serialize_interview_detail(row)
+
+
 @router.get("", response_model=InterviewListResponse)
 async def list_interviews(
     user: CurrentUserDep,
@@ -344,6 +447,8 @@ async def list_interviews(
             Interview.id,
             Interview.resume_id,
             Interview.job_description_id,
+            Interview.parent_interview_id,
+            Interview.round_number,
             Interview.role_title,
             Interview.company_name,
             Interview.target_duration_min,
@@ -378,6 +483,8 @@ async def list_interviews(
                 id=r.id,
                 resume_id=r.resume_id,
                 job_description_id=r.job_description_id,
+                parent_interview_id=r.parent_interview_id,
+                round_number=r.round_number,
                 role_title=r.role_title,
                 company_name=r.company_name,
                 target_duration_min=r.target_duration_min,
@@ -724,8 +831,50 @@ async def get_interview_report(
         for topic in parsed_report.topics:
             topic_titles.setdefault(topic.topic_id, topic.title)
 
+    can_retake = False
+    if row.resume_id is not None and row.job_description_id is not None:
+        resume_ready = await db.scalar(
+            select(Resume.id).where(
+                Resume.id == row.resume_id,
+                Resume.user_id == user.user_id,
+                Resume.status == DocumentStatus.READY.value,
+                Resume.extracted_json.is_not(None),
+            )
+        )
+        jd_ready = await db.scalar(
+            select(JobDescription.id).where(
+                JobDescription.id == row.job_description_id,
+                JobDescription.user_id == user.user_id,
+                JobDescription.status == DocumentStatus.READY.value,
+                JobDescription.extracted_json.is_not(None),
+            )
+        )
+        can_retake = resume_ready is not None and jd_ready is not None
+
+    parent_score: int | None = None
+    parent_round_number: int | None = None
+    if row.parent_interview_id is not None:
+        parent_info = (
+            await db.execute(
+                select(Interview.round_number, InterviewReport.overall_score)
+                .outerjoin(InterviewReport, InterviewReport.interview_id == Interview.id)
+                .where(
+                    Interview.id == row.parent_interview_id,
+                    Interview.user_id == user.user_id,
+                )
+            )
+        ).first()
+        if parent_info is not None:
+            parent_round_number = parent_info[0]
+            parent_score = parent_info[1]
+
     return InterviewReportResponse(
         interview_id=row.id,
+        parent_interview_id=row.parent_interview_id,
+        round_number=row.round_number,
+        parent_score=parent_score,
+        parent_round_number=parent_round_number,
+        can_retake=can_retake,
         role_title=row.role_title,
         company_name=row.company_name,
         target_duration_min=row.target_duration_min,

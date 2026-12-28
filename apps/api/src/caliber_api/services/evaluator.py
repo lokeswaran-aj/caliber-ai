@@ -7,12 +7,18 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from caliber_api.services.memory_service import (
+    are_topics_similar,
+    normalize_memory_topic,
+)
 from caliber_api.services.sarvam_extract import SarvamExtractor
 from caliber_shared.schemas import (
     EvidenceMoment,
     InterviewBrief,
     InterviewReportData,
     InterviewReportDraft,
+    MemoryFinding,
+    MemoryResolution,
     ReportVerdict,
     RubricScores,
     TopicEvaluation,
@@ -20,6 +26,8 @@ from caliber_shared.schemas import (
 )
 
 MIN_CANDIDATE_TECHNICAL_TURNS = 2
+MAX_EXTRACTED_MEMORIES = 3
+MEMORY_RESOLUTION_MIN_SCORE = 4
 EVALUATOR_LLM_MODEL = "deepseekv4.1-flash-1214"
 
 EVALUATOR_SYSTEM_PROMPT = (
@@ -39,8 +47,16 @@ EVALUATOR_SYSTEM_PROMPT = (
     "'what_went_well' items, 0-3 concrete 'gaps' (specific engineering weaknesses to fix next "
     "round), a concise senior-engineer 'ideal_answer' (3-5 crisp sentences), and 1-3 'evidence' "
     "items referencing exact integer 'turn_index' numbers from the transcript. "
+    "For cross-session memory: "
+    "(1) Populate 'extracted_memories' with 0-3 concrete technical mistakes or missing mechanisms "
+    "observed on COVERED topics where the candidate struggled or scored <= 3. Each item must have "
+    "'topic' (2-6 words), 'past_mistake' (specific gap shown), 'expected_mastery' (what strong "
+    "senior-level mastery looks like next round), and 'topic_id'. Never add uncovered topics. "
+    "(2) If <interview_brief> includes 'past_mistakes', populate 'memory_resolutions' for each "
+    "covered past mistake with exact 'memory_id', 'topic', boolean 'resolved' (true ONLY when the "
+    "candidate clearly mastered the gap without getting stuck), and a 1-sentence 'evidence_note'. "
     "You MUST populate all top-level keys: overall_score, verdict, executive_summary, rubric, "
-    "strengths, improvements, topics, and next_round_focus."
+    "strengths, improvements, topics, next_round_focus, extracted_memories, and memory_resolutions."
 )
 
 
@@ -325,6 +341,17 @@ def normalize_report_draft(
     total_nudges = sum(t.nudge_count for t in normalized_topics)
     total_stuck = sum(t.stuck_count for t in normalized_topics)
 
+    memory_resolutions = _normalize_memory_resolutions(
+        draft=draft,
+        brief=brief,
+        normalized_topics=normalized_topics,
+    )
+    extracted_memories = _normalize_extracted_memories(
+        draft=draft,
+        normalized_topics=normalized_topics,
+        memory_resolutions=memory_resolutions,
+    )
+
     return InterviewReportData(
         overall_score=overall_score,
         verdict=verdict,
@@ -341,7 +368,177 @@ def normalize_report_draft(
         total_nudges=total_nudges,
         total_stuck=total_stuck,
         next_round_focus=list(draft.next_round_focus[:4]),
+        extracted_memories=extracted_memories,
+        memory_resolutions=memory_resolutions,
     )
+
+
+def _normalize_memory_resolutions(
+    *,
+    draft: InterviewReportDraft,
+    brief: InterviewBrief,
+    normalized_topics: list[TopicEvaluation],
+) -> list[MemoryResolution]:
+    """Deterministically gate past-mistake resolutions on real coverage and mastery."""
+    if not brief.past_mistakes:
+        return []
+
+    topics_by_id = {t.topic_id: t for t in normalized_topics}
+    brief_topics_by_memory_id = {
+        bt.memory_id.strip(): bt for bt in brief.topics if bt.memory_id and bt.memory_id.strip()
+    }
+    brief_topics_by_norm_title = {
+        normalize_memory_topic(bt.title): bt for bt in brief.topics if bt.title
+    }
+
+    draft_by_memory_id = {
+        r.memory_id.strip(): r
+        for r in draft.memory_resolutions
+        if r.memory_id and r.memory_id.strip()
+    }
+    draft_by_norm_topic = {
+        normalize_memory_topic(r.topic): r for r in draft.memory_resolutions if r.topic
+    }
+
+    resolutions: list[MemoryResolution] = []
+    seen_keys: set[str] = set()
+
+    for probe in brief.past_mistakes:
+        probe_mem_id = probe.memory_id.strip() if probe.memory_id else None
+        probe_norm = normalize_memory_topic(probe.topic)
+        dedupe_key = probe_mem_id or probe_norm
+        if not dedupe_key or dedupe_key in seen_keys:
+            continue
+
+        matched_brief_topic = brief_topics_by_memory_id.get(probe_mem_id) if probe_mem_id else None
+        if matched_brief_topic is None:
+            matched_brief_topic = brief_topics_by_norm_title.get(probe_norm)
+
+        topic_eval = (
+            topics_by_id.get(matched_brief_topic.id.strip()[:64])
+            if matched_brief_topic is not None
+            else None
+        )
+        # Never resolve or penalize a memory whose topic was never covered in this round.
+        if topic_eval is None or not topic_eval.covered:
+            continue
+
+        seen_keys.add(dedupe_key)
+        draft_res = draft_by_memory_id.get(probe_mem_id) if probe_mem_id else None
+        if draft_res is None:
+            draft_res = draft_by_norm_topic.get(probe_norm)
+
+        mastered_bar = (
+            topic_eval.score >= MEMORY_RESOLUTION_MIN_SCORE and topic_eval.stuck_count == 0
+        )
+        if draft_res is not None and draft_res.resolved is not None:
+            # Strict deterministic guardrail: LLM cannot resolve a memory below the mastery bar.
+            resolved = bool(draft_res.resolved) and mastered_bar
+            note = (draft_res.evidence_note or "").strip()[:280]
+        else:
+            resolved = mastered_bar
+            note = ""
+
+        if not note:
+            if resolved:
+                note = (
+                    f"Demonstrated solid mastery on {topic_eval.title} "
+                    f"({topic_eval.score}/5, zero stuck moments)."
+                )
+            else:
+                note = f"Still needs deeper command of {topic_eval.title} ({topic_eval.score}/5)."
+
+        resolutions.append(
+            MemoryResolution(
+                memory_id=probe_mem_id,
+                topic=probe.topic[:160],
+                resolved=resolved,
+                evidence_note=note[:280],
+            )
+        )
+
+    return resolutions
+
+
+def _normalize_extracted_memories(
+    *,
+    draft: InterviewReportDraft,
+    normalized_topics: list[TopicEvaluation],
+    memory_resolutions: list[MemoryResolution],
+) -> list[MemoryFinding]:
+    """Sanitize LLM-extracted mistakes and fall back to low-scoring covered topic gaps."""
+    topics_by_id = {t.topic_id: t for t in normalized_topics}
+    resolved_norms = {normalize_memory_topic(r.topic) for r in memory_resolutions if r.resolved}
+
+    findings: list[MemoryFinding] = []
+    seen_norms: list[str] = []
+
+    for raw in draft.extracted_memories:
+        topic_text = (raw.topic or "").strip()[:160]
+        past_mistake = (raw.past_mistake or "").strip()[:500]
+        expected_mastery = (raw.expected_mastery or "").strip()[:500]
+        raw_topic_id = (raw.topic_id or "").strip()[:64] or None
+
+        if not topic_text or not past_mistake or not expected_mastery:
+            continue
+
+        if raw_topic_id and raw_topic_id in topics_by_id:
+            linked_topic = topics_by_id[raw_topic_id]
+            if not linked_topic.covered:
+                continue
+        else:
+            raw_topic_id = None
+
+        norm = normalize_memory_topic(topic_text)
+        if not norm:
+            continue
+        if any(are_topics_similar(norm, rn) for rn in resolved_norms):
+            continue
+        if any(are_topics_similar(norm, existing) for existing in seen_norms):
+            continue
+
+        seen_norms.append(norm)
+        findings.append(
+            MemoryFinding(
+                topic=topic_text,
+                past_mistake=past_mistake,
+                expected_mastery=expected_mastery,
+                topic_id=raw_topic_id,
+            )
+        )
+        if len(findings) >= MAX_EXTRACTED_MEMORIES:
+            return findings
+
+    # Deterministic fallback: if the LLM omitted extracted_memories despite clear struggles,
+    # synthesize grounded memories from the lowest-scoring covered topics with explicit gaps.
+    if not findings:
+        weak_topics = sorted(
+            (
+                t
+                for t in normalized_topics
+                if t.covered and (t.score <= 3 or t.stuck_count > 0) and t.gaps
+            ),
+            key=lambda t: (t.score, -t.stuck_count),
+        )
+        for topic in weak_topics:
+            norm = normalize_memory_topic(topic.title)
+            if not norm or any(are_topics_similar(norm, rn) for rn in resolved_norms):
+                continue
+            if any(are_topics_similar(norm, existing) for existing in seen_norms):
+                continue
+            seen_norms.append(norm)
+            findings.append(
+                MemoryFinding(
+                    topic=topic.title[:160],
+                    past_mistake=topic.gaps[0][:500],
+                    expected_mastery=topic.ideal_answer[:500],
+                    topic_id=topic.topic_id,
+                )
+            )
+            if len(findings) >= 2:
+                break
+
+    return findings
 
 
 def _format_transcript_for_llm(turns: list[TurnRecord]) -> str:
@@ -373,10 +570,20 @@ async def evaluate_interview_transcript(
                 "topic_id": t.id,
                 "title": t.title,
                 "category": t.category,
+                "memory_id": t.memory_id,
                 "key_concepts_to_probe": t.key_concepts_to_probe,
                 "nudge_hints": t.nudge_hints,
             }
             for t in brief.topics
+        ],
+        "past_mistakes": [
+            {
+                "memory_id": m.memory_id,
+                "topic": m.topic,
+                "past_mistake": m.past_mistake,
+                "expected_mastery": m.expected_mastery,
+            }
+            for m in brief.past_mistakes
         ],
     }
     event_summaries = [

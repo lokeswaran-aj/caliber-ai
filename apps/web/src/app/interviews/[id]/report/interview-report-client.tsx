@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineSpinner } from "@/components/inline-spinner";
 import { StandardPageShell } from "@/components/interview-room/room-status-views";
 import {
   getNextPlaybackRate,
@@ -23,6 +24,7 @@ import {
   intakeQueryKeys,
   type InterviewReportResponse,
   isReportPendingStatus,
+  retakeInterview,
   retryInterviewReport,
   type TranscriptTurn,
 } from "@/lib/intake-api";
@@ -30,6 +32,7 @@ import { Alert, Button, Skeleton } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const REPORT_POLL_INTERVAL_MS = 2_000;
@@ -66,6 +69,7 @@ export function InterviewReportClient({
   userEmail,
   userName,
 }: InterviewReportClientProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pollStartRef = useRef<number | null>(null);
@@ -80,6 +84,7 @@ export function InterviewReportClient({
   const [highlightRequest, setHighlightRequest] =
     useState<HighlightTurnRequest | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [retakeError, setRetakeError] = useState<string | null>(null);
 
   const reportQuery = useQuery<InterviewReportResponse>({
     queryKey: intakeQueryKeys.interviewReport(interviewId),
@@ -131,7 +136,7 @@ export function InterviewReportClient({
     return () => window.clearTimeout(timer);
   }, [isPendingReport, pollEpoch]);
 
-  // Refresh dashboard list summary once report transitions out of pending/generating.
+  // Refresh dashboard list and memories once report transitions out of pending/generating.
   const prevStatusRef = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (
@@ -142,9 +147,26 @@ export function InterviewReportClient({
       void queryClient.invalidateQueries({
         queryKey: intakeQueryKeys.interviews(),
       });
+      void queryClient.invalidateQueries({
+        queryKey: intakeQueryKeys.memories(),
+      });
     }
     prevStatusRef.current = reportStatus;
   }, [queryClient, reportStatus]);
+
+  const retakeMutation = useMutation({
+    mutationFn: () => retakeInterview(interviewId),
+    onSuccess: (created) => {
+      setRetakeError(null);
+      void queryClient.invalidateQueries({
+        queryKey: intakeQueryKeys.interviews(),
+      });
+      router.push(`/interviews/${created.id}`);
+    },
+    onError: (err) => {
+      setRetakeError(getApiErrorMessage(err));
+    },
+  });
 
   const retryMutation = useMutation({
     mutationFn: () => retryInterviewReport(interviewId),
@@ -413,9 +435,16 @@ export function InterviewReportClient({
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <h1 className="type-heading font-[var(--font-special-gothic)] text-2xl text-foreground sm:text-[1.75rem]">
-                {data.role_title}
-              </h1>
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h1 className="type-heading font-[var(--font-special-gothic)] text-2xl text-foreground sm:text-[1.75rem]">
+                  {data.role_title}
+                </h1>
+                {data.round_number > 1 ? (
+                  <span className="inline-flex items-center rounded bg-from-memory px-2 py-0.5 font-mono text-[11px] font-medium text-from-memory-ink">
+                    Round {data.round_number}
+                  </span>
+                ) : null}
+              </div>
               <p className="mt-1 text-sm text-muted">
                 {[
                   data.company_name,
@@ -423,10 +452,40 @@ export function InterviewReportClient({
                 ]
                   .filter(Boolean)
                   .join(" · ")}
+                {data.parent_interview_id ? (
+                  <>
+                    {" · "}
+                    <Link
+                      href={`/interviews/${data.parent_interview_id}/report`}
+                      className="keyboard-focus text-link rounded-sm text-muted hover:text-foreground"
+                    >
+                      Compare Round {data.parent_round_number ?? 1}
+                    </Link>
+                  </>
+                ) : null}
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              {data.can_retake ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="h-9 px-3.5 font-medium"
+                  isPending={retakeMutation.isPending}
+                  isDisabled={retakeMutation.isPending}
+                  onPress={() => retakeMutation.mutate()}
+                >
+                  {({ isPending }) => (
+                    <>
+                      {isPending ? <InlineSpinner /> : null}
+                      {isPending
+                        ? `Preparing Round ${data.round_number + 1}…`
+                        : `Retake (Round ${data.round_number + 1})`}
+                    </>
+                  )}
+                </Button>
+              ) : null}
               <Link
                 href="/interviews/new/resume"
                 className="keyboard-focus inline-flex h-9 items-center justify-center rounded-lg border border-border bg-background px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-secondary"
@@ -436,6 +495,18 @@ export function InterviewReportClient({
             </div>
           </div>
         </header>
+
+        {retakeError ? (
+          <div className="mt-5">
+            <Alert status="danger" role="alert">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Title>Could not start retake round</Alert.Title>
+                <Alert.Description>{retakeError}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          </div>
+        ) : null}
 
         {retryError ? (
           <div className="mt-5">
@@ -473,6 +544,8 @@ export function InterviewReportClient({
                   report={data.report}
                   durationSec={data.duration_sec}
                   targetDurationMin={data.target_duration_min}
+                  parentScore={data.parent_score}
+                  parentRoundNumber={data.parent_round_number}
                 />
 
                 <section

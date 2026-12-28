@@ -7,6 +7,7 @@ import re
 from uuid import UUID
 
 from caliber_api.services.errors import NonRetryableExtractionError
+from caliber_api.services.memory_service import are_topics_similar, normalize_memory_topic
 from caliber_api.services.sarvam_extract import SarvamExtractor
 from caliber_shared.schemas import (
     ExtractedJobDescription,
@@ -14,6 +15,7 @@ from caliber_shared.schemas import (
     InterviewBrief,
     InterviewPlanDraft,
     InterviewTopic,
+    MemoryProbe,
 )
 from caliber_shared.schemas.brief import (
     InterviewTopicDraft,
@@ -26,12 +28,12 @@ MAX_KEYTERM_LEN = 64
 MIN_TOPIC_MINUTES = 1
 MAX_TOPIC_MINUTES = 20
 
-PLANNER_SYSTEM_PROMPT = (
+PLANNER_BASE_SYSTEM_PROMPT = (
     "You are a principal engineering interviewer designing a tailored technical voice mock "
     "interview plan from a candidate's structured resume and a target job description. "
     "Create focused, realistic technical topics grounded in concrete projects/experience from "
     "the resume ('resume_deep_dive') and core engineering skills from the job description "
-    "('jd_technical'). Do NOT create 'memory_probe' topics. "
+    "('jd_technical'). "
     "For 'keyterms', output individual technical terms or short phrases as separate array items "
     "without commas or semicolons. "
     "Keep every topic 'title' to a short 2-5 word label (never a full resume bullet or long JD "
@@ -41,6 +43,9 @@ PLANNER_SYSTEM_PROMPT = (
     "tech-stack lists, or full JD sentences, and never stack two questions with 'and'. "
     "Include 2-4 concrete key_concepts_to_probe and 2-3 brief nudge_hints per topic."
 )
+
+# Backwards-compatible alias for tests referencing PLANNER_SYSTEM_PROMPT.
+PLANNER_SYSTEM_PROMPT = PLANNER_BASE_SYSTEM_PROMPT
 
 _SLUG_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
@@ -55,13 +60,37 @@ def _recommended_topic_count(target_duration_min: int) -> int:
     return 5
 
 
-def _build_planner_system_prompt(target_duration_min: int, topic_count: int) -> str:
+def _recommended_memory_probe_count(target_duration_min: int, available_memories: int) -> int:
+    if available_memories <= 0:
+        return 0
+    if target_duration_min <= 15:
+        return 1
+    return min(2, available_memories)
+
+
+def _build_planner_system_prompt(
+    target_duration_min: int,
+    topic_count: int,
+    *,
+    memory_probe_count: int = 0,
+) -> str:
+    if memory_probe_count > 0:
+        memory_guidance = (
+            f"The candidate has remembered past mistakes in <past_mistakes>. "
+            f"You MUST include exactly {memory_probe_count} topic(s) with "
+            "category='memory_probe' (setting 'memory_id' to the exact memory_id from "
+            "<past_mistakes> and using a concise matching title) so the interviewer re-tests "
+            "those gaps naturally with a fresh 10-22 word spoken opening question — never "
+            "lecturing upfront — alongside 'resume_deep_dive' and 'jd_technical' topics."
+        )
+    else:
+        memory_guidance = "Do NOT create 'memory_probe' topics."
     return (
-        f"{PLANNER_SYSTEM_PROMPT} "
+        f"{PLANNER_BASE_SYSTEM_PROMPT} {memory_guidance} "
         f"Target interview duration is {target_duration_min} minutes. "
         f"You MUST include a non-empty 'topics' array containing exactly {topic_count} "
-        "focused topic objects balancing 'resume_deep_dive' and 'jd_technical' questions so "
-        f"their target_minutes sum to {target_duration_min} minutes."
+        "focused topic objects whose target_minutes sum to "
+        f"{target_duration_min} minutes."
     )
 
 
@@ -98,9 +127,12 @@ def _sanitize_keyterms(
     *,
     job_description: ExtractedJobDescription,
     resume: ExtractedResume,
+    active_memories: list[MemoryProbe] | None = None,
 ) -> list[str]:
     """Split comma/semicolon lists, enforce Sarvam STT limits, dedupe, and cap at 50."""
     candidates: list[str] = list(draft_keyterms)
+    if active_memories:
+        candidates.extend(mem.topic for mem in active_memories)
     candidates.extend(job_description.tech_stack)
     for skill_group in resume.skills:
         candidates.extend(skill_group.items)
@@ -200,6 +232,64 @@ def _build_fallback_topics(
     return topics
 
 
+def _build_memory_probe_topic(
+    memory: MemoryProbe,
+    *,
+    seen_ids: set[str],
+    target_minutes: int,
+) -> InterviewTopic:
+    """Construct a deterministic fallback memory_probe topic from an active MemoryProbe."""
+    title = memory.topic.strip()[:120] or "Past Technical Gap"
+    base_slug = _slugify_topic_id(f"memory-{title}", title, 0)
+    unique_id = _dedupe_topic_id(base_slug, seen_ids)
+    return InterviewTopic(
+        id=unique_id,
+        category="memory_probe",
+        title=title,
+        opening_question=(
+            f"Let's revisit {title}. How would you design and guard this cleanly in production?"
+        ),
+        key_concepts_to_probe=[
+            memory.expected_mastery[:220],
+            f"Concrete failure modes and trade-offs in {title}",
+        ],
+        nudge_hints=[
+            f"Think carefully about what goes wrong under concurrency or failure in {title}.",
+            "Walk me through the exact mechanism that prevents the bug.",
+        ],
+        target_minutes=target_minutes,
+        memory_id=memory.memory_id,
+    )
+
+
+def _match_active_memory(
+    topic_draft: InterviewTopicDraft,
+    active_memories: list[MemoryProbe],
+    used_indices: set[int],
+) -> tuple[int, MemoryProbe] | None:
+    """Bind an LLM memory_probe draft to a concrete active MemoryProbe without double use."""
+    raw_mem_id = (topic_draft.memory_id or "").strip()
+    if raw_mem_id:
+        for idx, mem in enumerate(active_memories):
+            if idx not in used_indices and mem.memory_id and mem.memory_id.strip() == raw_mem_id:
+                return idx, mem
+
+    draft_norm = normalize_memory_topic(topic_draft.title or "")
+    if draft_norm:
+        for idx, mem in enumerate(active_memories):
+            if idx not in used_indices and are_topics_similar(
+                draft_norm, normalize_memory_topic(mem.topic)
+            ):
+                return idx, mem
+
+    # If the LLM explicitly flagged memory_probe without matching id/title, bind next unused.
+    if topic_draft.category == "memory_probe":
+        for idx, mem in enumerate(active_memories):
+            if idx not in used_indices:
+                return idx, mem
+    return None
+
+
 def normalize_plan_draft_to_brief(
     draft: InterviewPlanDraft,
     *,
@@ -207,8 +297,12 @@ def normalize_plan_draft_to_brief(
     resume: ExtractedResume,
     job_description: ExtractedJobDescription,
     target_duration_min: int,
+    active_memories: list[MemoryProbe] | None = None,
 ) -> InterviewBrief:
     """Deterministically normalize a lenient LLM draft into a strict ``InterviewBrief``."""
+    memories = list(active_memories or [])
+    desired_memory_probes = _recommended_memory_probe_count(target_duration_min, len(memories))
+
     candidate_name = resume.basics.full_name or "Candidate"
     role_title = draft.role_title or job_description.role_title or "Software Engineer"
     company_context = (
@@ -226,6 +320,7 @@ def normalize_plan_draft_to_brief(
         draft.keyterms,
         job_description=job_description,
         resume=resume,
+        active_memories=memories[:desired_memory_probes] if desired_memory_probes else None,
     )
 
     usable_drafts = [topic for topic in draft.topics if topic.title and topic.opening_question]
@@ -259,6 +354,9 @@ def normalize_plan_draft_to_brief(
 
     seen_ids: set[str] = set()
     normalized_topics: list[InterviewTopic] = []
+    used_memory_indices: set[int] = set()
+    selected_past_mistakes: list[MemoryProbe] = []
+
     for idx, (topic_draft, minutes) in enumerate(zip(selected_drafts, fitted_minutes, strict=True)):
         title = topic_draft.title or f"Technical Topic {idx + 1}"
         opening_question = topic_draft.opening_question or (
@@ -266,10 +364,36 @@ def normalize_plan_draft_to_brief(
         )
         base_slug = _slugify_topic_id(topic_draft.id, title, idx)
         unique_id = _dedupe_topic_id(base_slug, seen_ids)
-        # Module 3 has no past_mistakes memory probes yet; coerce unknown categories safely.
-        category: TopicCategory = (
-            "resume_deep_dive" if topic_draft.category == "resume_deep_dive" else "jd_technical"
-        )
+
+        matched_memory: MemoryProbe | None = None
+        if (
+            desired_memory_probes > 0
+            and len(selected_past_mistakes) < desired_memory_probes
+            and (topic_draft.category == "memory_probe" or topic_draft.memory_id)
+        ):
+            match_result = _match_active_memory(topic_draft, memories, used_memory_indices)
+            if match_result is not None:
+                mem_idx, matched_memory = match_result
+                used_memory_indices.add(mem_idx)
+
+        if matched_memory is not None:
+            category: TopicCategory = "memory_probe"
+            topic_memory_id = matched_memory.memory_id
+            # Align MemoryProbe.topic to the final topic title so both memory_id and title match.
+            selected_past_mistakes.append(
+                MemoryProbe(
+                    memory_id=matched_memory.memory_id,
+                    topic=title,
+                    past_mistake=matched_memory.past_mistake,
+                    expected_mastery=matched_memory.expected_mastery,
+                )
+            )
+        else:
+            category = (
+                "resume_deep_dive" if topic_draft.category == "resume_deep_dive" else "jd_technical"
+            )
+            topic_memory_id = None
+
         concepts = topic_draft.key_concepts_to_probe or [
             f"Core architecture and design trade-offs in {title}"
         ]
@@ -285,6 +409,32 @@ def normalize_plan_draft_to_brief(
                 key_concepts_to_probe=concepts,
                 nudge_hints=nudges,
                 target_minutes=minutes,
+                memory_id=topic_memory_id,
+            )
+        )
+
+    # Deterministic guarantee: if the candidate has active memories and the LLM forgot to
+    # include a memory_probe topic, replace the last non-memory topic with our top memory.
+    if desired_memory_probes > 0 and not selected_past_mistakes:
+        fallback_memory = memories[0]
+        replace_idx = len(normalized_topics) - 1
+        for candidate_idx in range(len(normalized_topics) - 1, -1, -1):
+            if normalized_topics[candidate_idx].category == "jd_technical":
+                replace_idx = candidate_idx
+                break
+        target_min = normalized_topics[replace_idx].target_minutes
+        probe_topic = _build_memory_probe_topic(
+            fallback_memory,
+            seen_ids=seen_ids,
+            target_minutes=target_min,
+        )
+        normalized_topics[replace_idx] = probe_topic
+        selected_past_mistakes.append(
+            MemoryProbe(
+                memory_id=fallback_memory.memory_id,
+                topic=probe_topic.title,
+                past_mistake=fallback_memory.past_mistake,
+                expected_mastery=fallback_memory.expected_mastery,
             )
         )
 
@@ -297,7 +447,7 @@ def normalize_plan_draft_to_brief(
         target_duration_min=target_duration_min,
         keyterms=keyterms,
         topics=normalized_topics,
-        past_mistakes=[],
+        past_mistakes=selected_past_mistakes,
     )
 
 
@@ -308,22 +458,48 @@ async def generate_interview_brief(
     resume: ExtractedResume,
     job_description: ExtractedJobDescription,
     target_duration_min: int = 15,
+    active_memories: list[MemoryProbe] | None = None,
 ) -> InterviewBrief:
     """Generate and deterministically normalize an ``InterviewBrief`` using ``sarvam-105b``."""
+    memories = list(active_memories or [])
     topic_count = _recommended_topic_count(target_duration_min)
-    payload_text = (
-        "<candidate_resume>\n"
-        f"{json.dumps(_minimize_resume_for_llm(resume), ensure_ascii=False)}\n"
-        "</candidate_resume>\n\n"
-        "<job_description>\n"
-        f"{json.dumps(job_description.model_dump(mode='json'), ensure_ascii=False)}\n"
-        "</job_description>"
-    )
+    memory_probe_count = _recommended_memory_probe_count(target_duration_min, len(memories))
+
+    sections = [
+        (
+            "<candidate_resume>\n"
+            f"{json.dumps(_minimize_resume_for_llm(resume), ensure_ascii=False)}\n"
+            "</candidate_resume>"
+        ),
+        (
+            "<job_description>\n"
+            f"{json.dumps(job_description.model_dump(mode='json'), ensure_ascii=False)}\n"
+            "</job_description>"
+        ),
+    ]
+    if memory_probe_count > 0:
+        memory_payload = [
+            {
+                "memory_id": m.memory_id,
+                "topic": m.topic,
+                "past_mistake": m.past_mistake,
+                "expected_mastery": m.expected_mastery,
+            }
+            for m in memories
+        ]
+        sections.append(
+            f"<past_mistakes>\n{json.dumps(memory_payload, ensure_ascii=False)}\n</past_mistakes>"
+        )
+    payload_text = "\n\n".join(sections)
 
     draft = await extractor.extract_text_to_model(
         text=payload_text,
         model_cls=InterviewPlanDraft,
-        system_prompt=_build_planner_system_prompt(target_duration_min, topic_count),
+        system_prompt=_build_planner_system_prompt(
+            target_duration_min,
+            topic_count,
+            memory_probe_count=memory_probe_count,
+        ),
         input_tag="interview_context",
         max_tokens=4096,
         reasoning_effort="low",
@@ -337,4 +513,5 @@ async def generate_interview_brief(
         resume=resume,
         job_description=job_description,
         target_duration_min=target_duration_min,
+        active_memories=memories,
     )

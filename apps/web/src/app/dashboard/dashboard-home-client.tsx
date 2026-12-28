@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { resolveDashboardHomeView } from "./dashboard-home-view";
+import { MemoryProgressSection } from "./memory-progress-section";
 import { RecentInterviewsCard } from "./recent-interviews-card";
 
 export function DashboardHomeClient() {
@@ -101,6 +102,8 @@ export function DashboardHomeClient() {
           Start a new interview
         </Link>
       </section>
+
+      <MemoryProgressSection />
 
       <RecentInterviewsCard />
     </div>

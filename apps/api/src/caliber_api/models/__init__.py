@@ -5,6 +5,7 @@ from caliber_api.models.enums import (
     DocumentStatus,
     InterviewStatus,
     JobDescriptionSourceType,
+    MemoryStatus,
     ReportStatus,
     ResumeSourceType,
 )
@@ -14,6 +15,7 @@ from caliber_api.models.interview_report import InterviewReport
 from caliber_api.models.job_description import JobDescription
 from caliber_api.models.resume import Resume
 from caliber_api.models.transcript_turn import TranscriptTurn
+from caliber_api.models.user_memory import UserMemory
 
 __all__ = [
     "DocumentStatus",
@@ -23,10 +25,12 @@ __all__ = [
     "InterviewStatus",
     "JobDescription",
     "JobDescriptionSourceType",
+    "MemoryStatus",
     "ReportStatus",
     "Resume",
     "ResumeSourceType",
     "TranscriptTurn",
+    "UserMemory",
     "better_auth_user_table",
     "utcnow",
 ]

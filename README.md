@@ -6,7 +6,9 @@ Caliber AI runs live voice mock technical interviews tailored to your resume and
 
 ## Try it live
 
-1. Open [caliber.lokes.dev](https://caliber.lokes.dev) and sign up with any email and password (no email verification needed).
+1. Open [caliber.lokes.dev](https://caliber.lokes.dev) and sign in with the demo account (or create your own account with any email and password, no verification needed):
+   - Email: `sarvamdemo@gmail.com`
+   - Password: `sarvamdemo`
 2. Pick one of the built-in Sarvam AI sample presets to skip setup, or upload your own resume PDF and paste or upload a job description.
 3. Choose a duration (5 minutes is quickest), allow microphone access, and start the call.
 4. When the interview ends, open your report to read the rubric score, click any quoted moment to jump straight to that second in the call recording, and listen to Sanchita's spoken debrief.

@@ -1,7 +1,6 @@
 # System Architecture — Caliber AI
 
 > Living architecture reference designed so every feature has one obvious owner and one clear place in the repo.
-> Services, tables, and shared packages are introduced **strictly just-in-time** in the vertical slice that first uses them (see [capability-map.md](../spec/capability-map.md)).
 
 ## 1. Ownership & Boundaries
 

@@ -43,18 +43,7 @@ Every AI step in Caliber AI runs on Sarvam AI, intentionally pairing low-latency
 
 ## Architecture Overview
 
-```text
-Next.js 16 (apps/web, Cloud Run)
-  ├── Better Auth (EdDSA JWT/JWKS) + Same-Origin Audio Proxies (HTTP 206)
-  └── LiveKit WebRTC Client ───────────────────────────────┐
-                                                           ▼
-FastAPI + ARQ Worker (apps/api, Cloud Run + Worker Pool)  LiveKit Agent VM (apps/agent, GCE COS)
-  ├── PostgreSQL 16 (Cloud SQL)                            ├── saaras:v4 Realtime STT (en-IN)
-  ├── Redis (Memorystore — ARQ queue & stale-job reaper)   ├── sarvam-105b-conversations LLM
-  ├── GCS Private Bucket (PDFs, MP3 recordings, WAV debriefs) ├── bulbul:v4-flash Streaming TTS
-  └── Sarvam Document AI, sarvam-105b, deepseekv4.1-flash, └── Centered mono MP3 capture + handoff
-      bulbul:v4-pro REST TTS
-```
+![Caliber AI System Architecture](./docs/architecture.jpg)
 
 ---
 
@@ -157,11 +146,3 @@ The live deployment at **[caliber.lokes.dev](https://caliber.lokes.dev)** runs o
 - [docs/architecture.md](./docs/architecture.md) — System architecture and design decisions
 - [docs/deployment.md](./docs/deployment.md) — GCP Terraform deployment and operations runbook
 - [docs/code-map.md](./docs/code-map.md) — File-by-file repository map
-- [docs/intent/caliber-ai.md](./docs/intent/caliber-ai.md) — Problem statement, MVP scope, and non-goals
-- [spec/capability-map.md](./spec/capability-map.md) — Vertical build roadmap
-- [spec/SPEC-voice-agent.md](./spec/SPEC-voice-agent.md) — Module 1 (`voice-agent`)
-- [spec/SPEC-web-auth-foundation.md](./spec/SPEC-web-auth-foundation.md) — Module 2 (`web-auth-foundation`)
-- [spec/SPEC-resume-jd-intake.md](./spec/SPEC-resume-jd-intake.md) — Module 3 (`resume-jd-intake`)
-- [spec/SPEC-live-interview-room.md](./spec/SPEC-live-interview-room.md) — Module 4 (`live-interview-room`)
-- [spec/SPEC-recording-and-report.md](./spec/SPEC-recording-and-report.md) — Module 5 (`recording-and-report`)
-- [spec/SPEC-memory-retakes.md](./spec/SPEC-memory-retakes.md) — Module 6 (`memory-retakes`)

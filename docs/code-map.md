@@ -18,17 +18,10 @@ Living guide mapping every repository file to its exact responsibility. Updated 
 | [.gitignore](../.gitignore) | Excludes secrets (`.env`), personal PII fixtures (`.local_fixtures/`), local session exports (`.local_runs/`, `console-recordings/`), Next.js generated files (`next-env.d.ts`, `*.tsbuildinfo`), and build caches |
 | [skills-lock.json](../skills-lock.json) | Lockfile tracking installed agent skills under `.agents/skills/` |
 | [.agents/skills/](../.agents/skills/) | Local engineering workflow and LiveKit/Sarvam skill definitions |
-| [docs/intent/caliber-ai.md](./intent/caliber-ai.md) | Confirmed statement of intent, target users, MVP scope, and non-goals |
-| [docs/architecture.md](./architecture.md) | Full-stack system architecture (Sarvam models, LiveKit agents, Better Auth + FastAPI + Postgres foundation, and upcoming modules) |
+| [docs/architecture.jpg](./architecture.jpg) | Excalidraw-style system architecture diagram |
+| [docs/architecture.md](./architecture.md) | Full-stack system architecture (Sarvam models, LiveKit agents, Better Auth + FastAPI + Postgres foundation) |
 | [docs/deployment.md](./deployment.md) | Agent-ready GCP deployment, remote GCS state, custom domains/DNS, secret rotation, verification, and teardown runbook |
 | [docs/code-map.md](./code-map.md) | This living repository file-to-responsibility guide |
-| [spec/capability-map.md](../spec/capability-map.md) | Seven-module vertical roadmap from `voice-agent` (Module 1) through `gcp-deploy` (Module 7) |
-| [spec/SPEC-voice-agent.md](../spec/SPEC-voice-agent.md) | Shipped Module 1 specification for the live voice interviewer |
-| [spec/SPEC-web-auth-foundation.md](../spec/SPEC-web-auth-foundation.md) | Shipped Module 2 specification for the Next.js + Better Auth + FastAPI + Postgres foundation |
-| [spec/SPEC-resume-jd-intake.md](../spec/SPEC-resume-jd-intake.md) | Shipped Module 3 specification for async Resume/JD intake, Demo Presets, and dynamic Interview Plan generation |
-| [spec/SPEC-live-interview-room.md](../spec/SPEC-live-interview-room.md) | Shipped Module 4 specification for the blind Zoom-style LiveKit interview room, per-attempt dispatch, ownership handshake, 60s reconnect grace, and migration-first deploy |
-| [tasks/plan.md](../tasks/plan.md) | Active execution plan, architecture decisions, risk log, and progress checklist |
-| [tasks/todo.md](../tasks/todo.md) | Detailed task breakdown with acceptance criteria and verification commands |
 
 ## Shared Package (`packages/caliber-shared`)
 

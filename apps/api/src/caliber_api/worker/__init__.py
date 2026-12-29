@@ -11,6 +11,7 @@ from caliber_api.worker.common import (
     STALE_JOB_ERROR_MESSAGE,
     STALE_JOB_TIMEOUT_MINUTES,
 )
+from caliber_api.worker.debrief_jobs import generate_debrief_audio_job
 from caliber_api.worker.jd_jobs import extract_job_description_job
 from caliber_api.worker.plan_jobs import generate_interview_plan_job
 from caliber_api.worker.reaper import reap_stale_jobs
@@ -28,6 +29,7 @@ __all__ = [
     "evaluate_interview_job",
     "extract_job_description_job",
     "extract_resume_job",
+    "generate_debrief_audio_job",
     "generate_interview_plan_job",
     "on_shutdown",
     "on_startup",

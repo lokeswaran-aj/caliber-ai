@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from caliber_api.models import (
+    DebriefStatus,
     DocumentStatus,
     Interview,
     InterviewReport,
@@ -180,6 +181,21 @@ async def reap_stale_jobs(ctx: dict[str, Any]) -> dict[str, int]:
                 updated_at=now,
             )
         )
+        debrief_res = await session.execute(
+            update(InterviewReport)
+            .where(
+                InterviewReport.debrief_status.in_(
+                    [DebriefStatus.PENDING.value, DebriefStatus.GENERATING.value]
+                ),
+                func.coalesce(InterviewReport.debrief_updated_at, InterviewReport.updated_at)
+                < cutoff,
+            )
+            .values(
+                debrief_status=DebriefStatus.FAILED.value,
+                debrief_error_message=STALE_JOB_ERROR_MESSAGE,
+                debrief_updated_at=now,
+            )
+        )
         await session.commit()
 
     counts = {
@@ -188,6 +204,7 @@ async def reap_stale_jobs(ctx: dict[str, Any]) -> dict[str, int]:
         "interviews": int(interview_res.rowcount or 0),
         "in_progress_interviews": len(reaped_in_progress_ids),
         "interview_reports": int(report_res.rowcount or 0) + missing_reports_created,
+        "debriefs": int(debrief_res.rowcount or 0),
     }
     if any(counts.values()):
         logger.warning("Reaped stale background jobs: %s", counts)

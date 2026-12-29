@@ -14,6 +14,7 @@ EXTRACT_RESUME_JOB_NAME = "extract_resume_job"
 EXTRACT_JD_JOB_NAME = "extract_job_description_job"
 GENERATE_PLAN_JOB_NAME = "generate_interview_plan_job"
 EVALUATE_INTERVIEW_JOB_NAME = "evaluate_interview_job"
+GENERATE_DEBRIEF_JOB_NAME = "generate_debrief_audio_job"
 
 
 class QueueUnavailableError(RuntimeError):
@@ -126,6 +127,20 @@ class JobQueue:
             EVALUATE_INTERVIEW_JOB_NAME,
             str(interview_id),
             job_id=f"evaluate-interview:{interview_id}{suffix}",
+        )
+
+    async def enqueue_generate_debrief_audio(
+        self,
+        interview_id: UUID,
+        *,
+        unique_retry: bool = False,
+    ) -> str:
+        """Enqueue background Bulbul v4 Pro spoken coaching debrief synthesis."""
+        suffix = f":{uuid4().hex[:8]}" if unique_retry else ""
+        return await self._enqueue(
+            GENERATE_DEBRIEF_JOB_NAME,
+            str(interview_id),
+            job_id=f"generate-debrief:{interview_id}{suffix}",
         )
 
     async def close(self) -> None:

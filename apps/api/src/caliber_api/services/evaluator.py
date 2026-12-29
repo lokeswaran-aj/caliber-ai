@@ -7,6 +7,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from caliber_api.services.debrief_tts import normalize_debrief_segments
 from caliber_api.services.memory_service import (
     are_topics_similar,
     normalize_memory_topic,
@@ -55,8 +56,17 @@ EVALUATOR_SYSTEM_PROMPT = (
     "(2) If <interview_brief> includes 'past_mistakes', populate 'memory_resolutions' for each "
     "covered past mistake with exact 'memory_id', 'topic', boolean 'resolved' (true ONLY when the "
     "candidate clearly mastered the gap without getting stuck), and a 1-sentence 'evidence_note'. "
+    "For the spoken coaching debrief: populate 'debrief_segments' with exactly 2 short, natural "
+    "spoken coaching segments (each under 380 characters, written as a warm senior engineer "
+    "talking directly to the candidate in second person, DO NOT state the numeric score or "
+    "verdict label because those are spoken separately in code, spell out any numbers in words, "
+    "avoid awkward acronyms, and use only optional Bulbul v4 Pro tags <happy>...</happy>, "
+    "<confused>...</confused>, or [SIGH] sparingly: segment 1 = biggest concrete strength and "
+    "the single biggest gap/moment to fix, segment 2 = one actionable retake habit and an "
+    "encouraging close). "
     "You MUST populate all top-level keys: overall_score, verdict, executive_summary, rubric, "
-    "strengths, improvements, topics, next_round_focus, extracted_memories, and memory_resolutions."
+    "strengths, improvements, topics, next_round_focus, extracted_memories, memory_resolutions, "
+    "and debrief_segments."
 )
 
 
@@ -351,6 +361,7 @@ def normalize_report_draft(
         normalized_topics=normalized_topics,
         memory_resolutions=memory_resolutions,
     )
+    debrief_segments = normalize_debrief_segments(list(draft.debrief_segments))
 
     return InterviewReportData(
         overall_score=overall_score,
@@ -370,6 +381,7 @@ def normalize_report_draft(
         next_round_focus=list(draft.next_round_focus[:4]),
         extracted_memories=extracted_memories,
         memory_resolutions=memory_resolutions,
+        debrief_segments=debrief_segments,
     )
 
 

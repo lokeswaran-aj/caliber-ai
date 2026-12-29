@@ -52,8 +52,19 @@ def _coerce_optional_bool(value: Any) -> bool | None:
     return None
 
 
+def _coerce_debrief_segments_draft(value: Any) -> list[str]:
+    """Coerce malformed LLM ``debrief_segments`` into a safe string list (never fail report)."""
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str) and item.strip()]
+
+
 LenientInt = Annotated[int | None, BeforeValidator(_coerce_optional_int)]
 LenientBool = Annotated[bool | None, BeforeValidator(_coerce_optional_bool)]
+LenientDebriefSegments = Annotated[
+    CleanStringList,
+    BeforeValidator(_coerce_debrief_segments_draft),
+]
 
 
 class RubricScores(SanitizedModel):
@@ -124,6 +135,7 @@ class InterviewReportData(SanitizedModel):
     next_round_focus: CleanStringList = Field(default_factory=list)
     extracted_memories: list[MemoryFinding] = Field(default_factory=list)
     memory_resolutions: list[MemoryResolution] = Field(default_factory=list)
+    debrief_segments: CleanStringList = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -209,6 +221,7 @@ class InterviewReportDraft(SanitizedModel):
         list[MemoryResolutionDraft],
         BeforeValidator(none_to_empty_list),
     ] = Field(default_factory=list)
+    debrief_segments: LenientDebriefSegments = Field(default_factory=list)
 
     def has_usable_content(self) -> bool:
         """Return True only when the LLM populated evaluation fields (not an empty stub)."""

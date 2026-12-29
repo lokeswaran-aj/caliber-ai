@@ -39,6 +39,8 @@ class ApiSettings(BaseSettings):
 
     # External AI / scraping credentials
     sarvam_api_key: str | None = None
+    sarvam_debrief_model: str = "bulbul:v4-pro"
+    sarvam_debrief_speaker: str = "sanchita_en_social"
     firecrawl_api_key: str | None = None
 
     # LiveKit & internal agent callbacks

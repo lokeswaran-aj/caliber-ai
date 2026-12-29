@@ -10,6 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from caliber_api.models import (
+    DebriefStatus,
     Interview,
     InterviewEvent,
     InterviewReport,
@@ -17,6 +18,7 @@ from caliber_api.models import (
     TranscriptTurn,
 )
 from caliber_api.models.common import utcnow
+from caliber_api.queue import GENERATE_DEBRIEF_JOB_NAME
 from caliber_api.services import (
     EventRecord,
     SarvamExtractor,
@@ -154,7 +156,31 @@ async def evaluate_interview_job(ctx: dict[str, Any], interview_id_str: str) -> 
         )
 
     async def _persist(report_data: InterviewReportData) -> None:
+        redis_pool = ctx.get("redis")
+        synthesizer = ctx.get("debrief_synthesizer")
+        should_queue_debrief = bool(
+            redis_pool is not None
+            and synthesizer is not None
+            and getattr(synthesizer, "api_key", "")
+        )
+        now = utcnow()
         async with session_factory() as session:
+            values: dict[str, Any] = {
+                "status": ReportStatus.READY.value,
+                "overall_score": report_data.overall_score,
+                "verdict": report_data.verdict,
+                "total_nudges": report_data.total_nudges,
+                "total_stuck": report_data.total_stuck,
+                "error_message": None,
+                "too_short_reason": None,
+                "report_json": report_data.model_dump(mode="json"),
+                "updated_at": now,
+            }
+            if should_queue_debrief:
+                values["debrief_status"] = DebriefStatus.PENDING.value
+                values["debrief_error_message"] = None
+                values["debrief_updated_at"] = now
+
             res = await session.execute(
                 update(InterviewReport)
                 .where(
@@ -162,17 +188,7 @@ async def evaluate_interview_job(ctx: dict[str, Any], interview_id_str: str) -> 
                     InterviewReport.status == ReportStatus.GENERATING.value,
                     InterviewReport.updated_at == claim_token,
                 )
-                .values(
-                    status=ReportStatus.READY.value,
-                    overall_score=report_data.overall_score,
-                    verdict=report_data.verdict,
-                    total_nudges=report_data.total_nudges,
-                    total_stuck=report_data.total_stuck,
-                    error_message=None,
-                    too_short_reason=None,
-                    report_json=report_data.model_dump(mode="json"),
-                    updated_at=utcnow(),
-                )
+                .values(**values)
             )
             if not res.rowcount:
                 await session.commit()
@@ -197,6 +213,37 @@ async def evaluate_interview_job(ctx: dict[str, Any], interview_id_str: str) -> 
                     sync_summary.reinforced,
                     sync_summary.resolved,
                 )
+
+        if should_queue_debrief:
+            try:
+                await redis_pool.enqueue_job(
+                    GENERATE_DEBRIEF_JOB_NAME,
+                    str(interview_id),
+                    _job_id=f"generate-debrief:{interview_id}",
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to auto-enqueue spoken debrief for interview %s; report remains ready.",
+                    interview_id,
+                )
+                async with session_factory() as session:
+                    await session.execute(
+                        update(InterviewReport)
+                        .where(
+                            InterviewReport.id == report_id,
+                            InterviewReport.debrief_status == DebriefStatus.PENDING.value,
+                            InterviewReport.debrief_updated_at == now,
+                        )
+                        .values(
+                            debrief_status=DebriefStatus.FAILED.value,
+                            debrief_error_message=(
+                                "Spoken debrief could not be queued automatically. "
+                                "Click Retry to generate it."
+                            ),
+                            debrief_updated_at=utcnow(),
+                        )
+                    )
+                    await session.commit()
 
     await run_worker_job(
         ctx,

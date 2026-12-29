@@ -44,6 +44,16 @@ class InterviewReport(Base):
     too_short_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     report_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    debrief_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    debrief_audio_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    debrief_audio_content_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    debrief_audio_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    debrief_duration_sec: Mapped[float | None] = mapped_column(Float, nullable=True)
+    debrief_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    debrief_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

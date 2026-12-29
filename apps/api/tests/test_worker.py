@@ -47,6 +47,7 @@ from caliber_api.worker import (
     evaluate_interview_job,
     extract_job_description_job,
     extract_resume_job,
+    generate_debrief_audio_job,
     generate_interview_plan_job,
     reap_stale_jobs,
 )
@@ -126,6 +127,7 @@ def test_worker_settings_hardening_defaults() -> None:
         extract_job_description_job,
         generate_interview_plan_job,
         evaluate_interview_job,
+        generate_debrief_audio_job,
     ]
     assert len(WorkerSettings.cron_jobs) == 1
 
@@ -495,6 +497,7 @@ async def test_reap_stale_jobs_fails_only_old_in_progress_rows(
         "interviews": 1,
         "in_progress_interviews": 0,
         "interview_reports": 0,
+        "debriefs": 0,
     }
 
     async with pg_session_factory() as session:
@@ -567,6 +570,7 @@ async def test_reap_stale_jobs_completes_only_old_in_progress_interviews(
         "interviews": 0,
         "in_progress_interviews": 1,
         "interview_reports": 2,
+        "debriefs": 0,
     }
 
     async with pg_session_factory() as session:

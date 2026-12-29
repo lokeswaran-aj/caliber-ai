@@ -454,11 +454,13 @@ async def _upsert_recording_metadata(
     )
     stmt = stmt.on_conflict_do_update(
         index_elements=[InterviewReport.interview_id],
+        # Intentionally do NOT bump ``updated_at`` on conflict: ``evaluate_interview_job`` uses
+        # ``InterviewReport.updated_at`` as its optimistic concurrency claim token, and recording
+        # finalization routinely arrives while evaluation is already in flight.
         set_={
             "audio_object_key": stored_key,
             "audio_content_type": content_type,
             "audio_size_bytes": size_bytes,
-            "updated_at": now,
         },
     )
     await db.execute(stmt)

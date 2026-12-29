@@ -1010,3 +1010,116 @@ async def test_security_auth_cross_user_corrupt_retry_and_queue_failure(
     invalid_plan_retry = await api_client.post(f"/api/interviews/{iv_id}/report/retry")
     assert invalid_plan_retry.status_code == 409
     assert invalid_plan_retry.json()["error"]["code"] == "INVALID_INTERVIEW_PLAN"
+
+
+async def test_recording_finalize_during_evaluation_does_not_clobber_worker_claim_token(
+    api_client: httpx.AsyncClient,
+    pg_session_factory: async_sessionmaker[AsyncSession],
+    report_test_env: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: POST /recording/finalize arriving mid-evaluation must not stall the report."""
+    storage: FakeObjectStorage = report_test_env["storage"]  # type: ignore[assignment]
+    internal_headers = {"X-Internal-Secret": "secret-report-test"}
+
+    iv_id, room_name = await _seed_interview(
+        pg_session_factory,
+        user_id="report-user-1",
+        status=InterviewStatus.IN_PROGRESS.value,
+    )
+
+    # 1. Agent completes the interview first (creates pending report row).
+    comp_resp = await api_client.post(
+        f"/internal/interviews/{iv_id}/complete",
+        headers=internal_headers,
+        json={
+            "reason": "completed",
+            "room_name": room_name,
+            "duration_sec": 300.0,
+            "final_phase": "wrap_up",
+            "completed": True,
+            "turns": [
+                {
+                    "turn_index": 0,
+                    "speaker": "interviewer",
+                    "content": "Walk me through your Redis caching architecture.",
+                    "start_offset_sec": 5.0,
+                    "end_offset_sec": 10.0,
+                    "topic_id": "topic-1",
+                },
+                {
+                    "turn_index": 1,
+                    "speaker": "candidate",
+                    "content": "We used Redis with write-through updates and TTL jitter.",
+                    "start_offset_sec": 11.0,
+                    "end_offset_sec": 28.0,
+                    "topic_id": "topic-1",
+                },
+                {
+                    "turn_index": 2,
+                    "speaker": "interviewer",
+                    "content": "How do you prevent double-booking in Postgres?",
+                    "start_offset_sec": 30.0,
+                    "end_offset_sec": 35.0,
+                    "topic_id": "topic-2",
+                },
+                {
+                    "turn_index": 3,
+                    "speaker": "candidate",
+                    "content": "We use SELECT FOR UPDATE with consistent lock ordering.",
+                    "start_offset_sec": 36.0,
+                    "end_offset_sec": 55.0,
+                    "topic_id": "topic-2",
+                },
+            ],
+        },
+    )
+    assert comp_resp.status_code == 200
+    assert comp_resp.json()["report_status"] == "pending"
+
+    # 2. Simulate /recording/finalize landing AFTER evaluate_interview_job claimed the row
+    #    and BEFORE evaluate_interview_job persists its result.
+    audio_payload = b"ID3" + b"\x01\x02\x03" * 200
+    audio_key = f"recordings/report-user-1/{iv_id}/recording.mp3"
+    await storage.upload_bytes(audio_key, audio_payload, content_type="audio/mpeg")
+
+    async def _eval_while_recording_finalizes(**_kwargs: object) -> InterviewReportData:
+        fin_resp = await api_client.post(
+            f"/internal/interviews/{iv_id}/recording/finalize",
+            headers=internal_headers,
+            json={
+                "room_name": room_name,
+                "object_key": audio_key,
+                "content_type": "audio/mpeg",
+            },
+        )
+        assert fin_resp.status_code == 200
+        return _sample_report_data()
+
+    monkeypatch.setattr(
+        report_jobs_mod,
+        "evaluate_interview_transcript",
+        _eval_while_recording_finalizes,
+    )
+
+    await report_jobs_mod.evaluate_interview_job(
+        {
+            "session_factory": pg_session_factory,
+            "sarvam_extractor": object(),
+            "job_try": 1,
+            "max_tries": 2,
+        },
+        str(iv_id),
+    )
+
+    # 3. Both the evaluated report AND the finalized audio metadata must be persisted.
+    async with pg_session_factory() as session:
+        rep = await session.scalar(
+            select(InterviewReport).where(InterviewReport.interview_id == iv_id)
+        )
+        assert rep is not None
+        assert rep.status == ReportStatus.READY.value
+        assert rep.overall_score == 82
+        assert rep.verdict == "hire"
+        assert rep.audio_object_key == audio_key
+        assert rep.audio_size_bytes == len(audio_payload)

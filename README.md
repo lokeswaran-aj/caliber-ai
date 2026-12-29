@@ -1,148 +1,97 @@
 # Caliber AI
 
-**Realistic voice mock technical interviews tailored to your resume and target job description — with timestamped audio scoring, cross-round memory, and an expressive spoken coaching debrief, powered end-to-end by Sarvam AI.**
+Caliber AI runs live voice mock technical interviews tailored to your resume and target job description. After the call, you get a scored rubric report linked to exact timestamps in your audio recording, a short spoken debrief from your interviewer Sanchita, and Round 2 retakes that target your earlier weak spots.
 
-**[Try Live App](https://caliber.lokes.dev)** · **[Watch Demo Video](https://drive.google.com/file/d/1dz6JP6nOAYywsg19Z0LJ_ngd6wM2prYO/view?usp=sharing)** · **[API Health](https://caliber.backend.lokes.dev/health)**
+[Open live app](https://caliber.lokes.dev) | [Watch demo video](https://drive.google.com/file/d/1dz6JP6nOAYywsg19Z0LJ_ngd6wM2prYO/view?usp=sharing) | [Check API health](https://caliber.backend.lokes.dev/health)
 
----
+## Try it live
 
-## Try It in Under 60 Seconds
+1. Open [caliber.lokes.dev](https://caliber.lokes.dev) and sign up with any email and password (no email verification needed).
+2. Pick one of the built-in Sarvam AI sample presets to skip setup, or upload your own resume PDF and paste or upload a job description.
+3. Choose a duration (5 minutes is quickest), allow microphone access, and start the call.
+4. When the interview ends, open your report to read the rubric score, click any quoted moment to jump straight to that second in the call recording, and listen to Sanchita's spoken debrief.
+5. Click Retake (Round 2) to run a follow-up interview that focuses on the gaps from Round 1.
 
-1. Open **[caliber.lokes.dev](https://caliber.lokes.dev)** and create a free account (email + password, no email verification required).
-2. Click one of the built-in **Sarvam AI sample presets** (pre-loaded Resume + JD) — or upload your own Resume PDF and paste/upload a JD.
-3. Pick a duration (**5 min** is fastest), allow microphone access, and run a live voice interview.
-4. End the call to view your **0–100 rubric report**, click any evidence quote to jump to that exact second in the call recording, listen to **Sanchita's spoken coaching debrief**, and click **Retake (Round 2)** to see cross-interview memory probe your weak spots from Round 1.
+## What it does
 
----
+### Blind, tailored interview plans
 
-## Powered End-to-End by Sarvam AI
+Caliber reads your resume and target job description to build a custom question plan before the call starts. You do not see the questions ahead of time. The plan includes follow-up probes, nudge hints for when you get stuck, and domain terms fed to speech recognition so technical jargon transcribes accurately.
 
-Every AI step in Caliber AI runs on Sarvam AI, intentionally pairing low-latency models for live conversation with higher-expressiveness/reasoning models for async planning, evaluation, and coaching:
+### Live voice interview in the browser
 
-| Pipeline Stage | Sarvam Product / Model | Role in Caliber AI |
+The call runs over WebRTC through LiveKit in a browser room with a mic and speaker check, recording consent, optional live captions, and mid-call device switching. If your connection drops, you have 60 seconds to rejoin while the topic timer stays paused.
+
+### Rubric reports linked to the recording
+
+Caliber grades each completed call from 0 to 100 with a hire verdict (Strong Hire down to No Hire), topic-by-topic rubric feedback, and suggested answers. Every cited quote links directly to its timestamp in the private call recording, so you can replay how you answered at that exact moment.
+
+### Spoken coaching debrief
+
+Right after the report finishes, Sanchita records a coaching summary under a minute long using `bulbul:v4-pro`. You can scrub through it with the keyboard or play it at 1x, 1.25x, or 1.5x speed. Starting the debrief pauses the call recording automatically so the two players never talk over each other.
+
+### Memory across rounds
+
+When you retake an interview for the same role, Caliber carries forward the skill gaps from earlier rounds. Unresolved gaps become targeted follow-up topics in Round 2, and the new report compares your score against the previous round and marks which gaps you closed.
+
+## How it uses Sarvam AI
+
+Every AI step runs on Sarvam AI. Fast streaming models handle the live voice call, while slower reasoning and higher-quality voice models run in the background for planning, grading, and coaching.
+
+| Stage | Sarvam model | What it does |
 | --- | --- | --- |
-| **Document Parsing** | **Sarvam Document AI (`extract`)** | Parses uploaded Resume & Job Description PDFs directly into structured JSON |
-| **Interview Planning** | **`sarvam-105b`** | Extracts JDs from URLs/text and generates blind, tailored interview plans (topics, follow-up probes, nudge hints, STT keyterms, and prior memory probes) |
-| **Live Speech-to-Text** | **`saaras:v4`** *(STT Realtime via LiveKit)* | Low-latency Indian English (`en-IN`) live transcription with domain `keyterms` boosting and barge-in |
-| **Live Voice Interviewer** | **`sarvam-105b-conversations`** *(via LiveKit)* | Runs the multi-phase interviewer (`Intro` → `Technical` with adaptive nudges & pacing → `Candidate Q&A` → `Wrap-up`) |
-| **Live Voice Synthesis** | **`bulbul:v4-flash`** *(WebSocket TTS)* | Ultra-low-latency streaming Indian English voice (`sanchita_en_social`) for responsive conversational turns |
-| **Report & Memory Evaluation** | **`deepseekv4.1-flash-1214`** *(via Sarvam API)* | Grades transcripts against the rubric (0–100 + hire verdict), links quotes to audio timestamps, updates cross-interview memories, and drafts coaching lines |
-| **Spoken Coaching Debrief** | **`bulbul:v4-pro`** *(REST TTS)* | Synthesizes an expressive post-interview coaching debrief (`sanchita_en_social` with `<happy>`, `<confused>`, `[SIGH]` inline tags) playable on the report page |
+| Document parsing | Sarvam Document AI (`extract`) | Turns uploaded resume and job description PDFs into structured JSON |
+| Interview planning | `sarvam-105b` | Extracts job descriptions from URLs or text and writes the blind interview plan, probes, and STT keyterms |
+| Live speech-to-text | `saaras:v4` (Realtime via LiveKit) | Transcribes Indian English (`en-IN`) live with domain keyterm boosting and barge-in |
+| Live interviewer | `sarvam-105b-conversations` (via LiveKit) | Guides the call through intro, technical questions with adaptive nudges, candidate Q&A, and wrap-up |
+| Live voice | `bulbul:v4-flash` (WebSocket TTS) | Streams Sanchita's voice (`sanchita_en_social`) in Indian English with low response lag |
+| Report and memory | `deepseekv4.1-flash-1214` (via Sarvam API) | Scores transcripts against the rubric, links quotes to audio timestamps, updates cross-round memory, and writes debrief lines |
+| Spoken debrief | `bulbul:v4-pro` (REST TTS) | Generates Sanchita's post-interview audio debrief using inline expression tags (`<happy>`, `<confused>`, `[SIGH]`) |
 
----
-
-## Key Features
-
-- **Blind, Resume- & JD-Grounded Interviews:** Builds a tailored interview brief from your resume and target role while keeping upcoming questions hidden from the candidate before and during the call.
-- **Live Browser Voice Stage:** Zoom-style WebRTC interview room (LiveKit) with pre-call mic/speaker check, recording consent, toggleable live captions (`CC`), mid-call device switching, and 60-second fast rejoin that pauses the topic timer.
-- **Honest Rubric Reports + Audio-Linked Evidence:** Evaluates every topic with a 0–100 score, hire verdict (`Strong Hire` → `No Hire`), rubric breakdown, ideal answers, and timestamped evidence moments that seek the private HTTP 206 call recording player directly to that turn.
-- **Expressive Spoken Coaching Debrief (`bulbul:v4-pro`):** Automatically generates a < 1 minute spoken walkthrough by Sanchita right after each report, with deterministic score/verdict alignment, keyboard-accessible scrubber, speed controls (`1× / 1.25× / 1.5×`), and mutual exclusion with the call recording player.
-- **Cross-Interview Memory & Round 2+ Retakes:** Tracks persistent skill gaps across sessions (`new`, `reinforced`, `resolved`), injects unresolved gaps into Round 2 interview plans as `memory_probe` topics, and displays score deltas vs. the previous round.
-
----
-
-## Architecture Overview
+## Architecture
 
 ![Caliber AI System Architecture](./docs/architecture.jpg)
 
----
+See [docs/architecture.md](./docs/architecture.md) for service boundaries, data flow, and design decisions.
 
-## Local Quick Start
+## Run locally
 
-### Prerequisites
+Requires Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node.js 24+ with [pnpm](https://pnpm.io/), Docker Desktop, [LiveKit CLI (`lk`)](https://docs.livekit.io/home/cli/cli-setup/), and API keys for Sarvam AI, LiveKit, and Firecrawl.
 
-- Python `>=3.12` and [`uv`](https://docs.astral.sh/uv/)
-- Node.js `>=24` and [`pnpm`](https://pnpm.io/) (`pnpm@12`)
-- Docker Desktop (for local PostgreSQL 16, Redis 7, and `fake-gcs-server`)
-- [LiveKit CLI (`lk`)](https://docs.livekit.io/home/cli/cli-setup/) (for voice agent console/dev mode)
-- A `SARVAM_API_KEY` (plus `FIRECRAWL_API_KEY` for job URL scraping and `LIVEKIT_*` for live voice rooms)
-
-### 1. Environment & Dependencies
+First-time setup:
 
 ```bash
-cp .env.example .env
-# Fill in SARVAM_API_KEY, FIRECRAWL_API_KEY, LIVEKIT_*, BETTER_AUTH_SECRET, and INTERNAL_API_SECRET
-uv sync --all-packages
-pnpm install
-```
-
-### 2. Start Local Services & Run Migrations
-
-```bash
-# Start local Postgres (5432), Redis (6379), and fake-gcs-server (4443)
+cp .env.example .env # fill in SARVAM_API_KEY, FIRECRAWL_API_KEY, LIVEKIT_*, BETTER_AUTH_SECRET, INTERNAL_API_SECRET
+uv sync --all-packages && pnpm install
 docker compose up -d --wait postgres redis fake-gcs-server
-
-# Create Better Auth tables (user, session, account, verification, jwks)
 pnpm --filter web exec better-auth migrate --yes
-
-# Apply Alembic migrations for app tables
 uv run --package caliber-api alembic -c apps/api/alembic.ini upgrade head
 ```
 
-### 3. Run the API, ARQ Worker, Web App & Voice Agent
-
-Run each process in its own terminal:
+Then start the four processes in separate terminals:
 
 ```bash
-# FastAPI backend (http://localhost:8000)
-uv run --directory apps/api fastapi dev
-
-# ARQ background worker (Resume/JD extraction, Interview Plan, Report Eval, Bulbul v4 Pro Debrief, Reaper)
-uv run --package caliber-api arq caliber_api.worker.WorkerSettings
-
-# Next.js web app (http://localhost:3000)
-pnpm --filter web dev
-
-# LiveKit voice agent (matches LIVEKIT_AGENT_DEPLOYMENT=local in .env)
-lk agent dev --deployment local apps/agent/src/caliber_agent/server.py
+uv run --directory apps/api fastapi dev                                 # API on :8000
+uv run --package caliber-api arq caliber_api.worker.WorkerSettings      # Background worker
+pnpm --filter web dev                                                   # Web app on :3000
+lk agent dev --deployment local apps/agent/src/caliber_agent/server.py  # Voice agent
 ```
 
----
+## Production setup
 
-## Tests, Linting & Builds
+The live app at [caliber.lokes.dev](https://caliber.lokes.dev) runs on GCP (`asia-south1`) using Terraform (`infra/terraform/`) and Cloud Build.
 
-```bash
-# Shared schemas & GCS storage tests
-uv run --package caliber-shared pytest packages/caliber-shared/tests -v
+| Component | GCP service | Notes |
+| --- | --- | --- |
+| Web (`apps/web`) and API (`apps/api`) | Cloud Run v2 + External HTTPS Load Balancer | Google-managed TLS for `caliber.lokes.dev` and `caliber.backend.lokes.dev` |
+| Background worker (`caliber-hackathon-worker`) | Cloud Run v2 Worker Pool | Runs ARQ jobs and the 5-minute stale-job reaper |
+| Live voice agent (`apps/agent`) | Compute Engine VM (Container-Optimized OS) | Outbound LiveKit Cloud connection with 10-minute graceful call drain |
+| Database, queue, and storage | Cloud SQL (PostgreSQL 16), Memorystore Redis, GCS | Private bucket with 90-day lifecycle cleanup for `recordings/` and `debriefs/` |
 
-# Backend API & ARQ worker tests (offline + real-Postgres), Alembic drift check
-uv run --package caliber-api pytest apps/api/tests -m "not live" -v
-uv run --package caliber-api alembic -c apps/api/alembic.ini check
+Deployment steps and scripts live in [docs/deployment.md](./docs/deployment.md).
 
-# Python lint & format across all packages
-uv run ruff check packages/caliber-shared apps/api apps/agent
-uv run ruff format --check packages/caliber-shared apps/api apps/agent
+## More docs
 
-# Web app tests, typecheck, lint & production build
-pnpm --filter web test && pnpm --filter web typecheck && pnpm --filter web lint && pnpm --filter web build
-
-# Voice agent fast offline tests (no network calls)
-uv run --package caliber-agent pytest apps/agent/tests -m "not live" -v
-```
-
----
-
-## Production Deployment (GCP + Terraform + Cloud Build)
-
-The live deployment at **[caliber.lokes.dev](https://caliber.lokes.dev)** runs on GCP (`asia-south1`) managed via Terraform (`infra/terraform/`) and parallel Cloud Build (`infra/cloudbuild/build-images.yaml`):
-
-- **Web (`apps/web`) & API (`apps/api`):** Cloud Run v2 behind a Global External Application Load Balancer with Google-managed TLS (`caliber.lokes.dev` / `caliber.backend.lokes.dev`).
-- **Background Worker (`caliber-hackathon-worker`):** Cloud Run v2 Worker Pool running ARQ jobs + 5-minute stale-job reaper.
-- **Data & Storage:** Cloud SQL PostgreSQL 16 (Unix socket IAM auth), Memorystore Redis, private GCS bucket with 90-day lifecycle cleanup for `recordings/` and `debriefs/`.
-- **LiveKit Voice Agent (`apps/agent`):** Dedicated Compute Engine VM (Container-Optimized OS) connected outbound to LiveKit Cloud with 10-minute graceful call drain.
-
-```bash
-# Build, migrate, and deploy
-./infra/scripts/deploy.sh
-
-# Tear down cleanly
-./infra/scripts/destroy.sh
-```
-
----
-
-## Documentation
-
-- [docs/architecture.md](./docs/architecture.md) — System architecture and design decisions
-- [docs/deployment.md](./docs/deployment.md) — GCP Terraform deployment and operations runbook
-- [docs/code-map.md](./docs/code-map.md) — File-by-file repository map
+- [docs/architecture.md](./docs/architecture.md): system architecture and design decisions
+- [docs/deployment.md](./docs/deployment.md): GCP Terraform deployment and operations runbook
+- [docs/code-map.md](./docs/code-map.md): file-by-file repository map

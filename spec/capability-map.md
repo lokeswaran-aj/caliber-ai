@@ -30,4 +30,4 @@
 ## Stretch Modules (Deferred Until Core V1 Ships)
 
 - `dsa-code-editor` — Interactive coding round editor paired with the voice interviewer
-- `bulbul-v4-pro-debrief` — Async expressive spoken coaching summary on the report page using `bulbul:v4-pro`
+- `bulbul-v4-pro-debrief` *(Done)* — Async expressive spoken coaching summary on the report page using `bulbul:v4-pro` (`sanchita_en_social`)

@@ -28,6 +28,7 @@ export type ReportStatus =
   | "ready"
   | "too_short"
   | "failed";
+export type DebriefStatus = "pending" | "generating" | "ready" | "failed";
 export type ReportVerdict =
   | "strong_hire"
   | "hire"
@@ -242,6 +243,7 @@ export interface InterviewReportData {
   next_round_focus: string[];
   extracted_memories?: MemoryFinding[];
   memory_resolutions?: MemoryResolution[];
+  debrief_segments?: string[];
 }
 
 export interface TranscriptTurn {
@@ -280,6 +282,11 @@ export interface InterviewReportResponse {
   duration_sec: number | null;
   has_audio: boolean;
   audio_url: string | null;
+  debrief_status?: DebriefStatus | null;
+  has_debrief_audio?: boolean;
+  debrief_audio_url?: string | null;
+  debrief_duration_sec?: number | null;
+  debrief_error_message?: string | null;
   too_short_reason: string | null;
   error_message: string | null;
   can_retry?: boolean;
@@ -371,6 +378,12 @@ export const intakeQueryKeys = {
 };
 
 export function isReportPendingStatus(
+  status: string | undefined | null,
+): boolean {
+  return status === "pending" || status === "generating";
+}
+
+export function isDebriefPendingStatus(
   status: string | undefined | null,
 ): boolean {
   return status === "pending" || status === "generating";
@@ -748,6 +761,15 @@ export async function retryInterviewReport(
 ): Promise<InterviewReportResponse> {
   const { data } = await apiClient.post<InterviewReportResponse>(
     `/api/interviews/${interviewId}/report/retry`,
+  );
+  return data;
+}
+
+export async function generateInterviewDebrief(
+  interviewId: string,
+): Promise<InterviewReportResponse> {
+  const { data } = await apiClient.post<InterviewReportResponse>(
+    `/api/interviews/${interviewId}/debrief/generate`,
   );
   return data;
 }

@@ -6,7 +6,10 @@ import {
   getNextPlaybackRate,
   ReportAudioPlayer,
 } from "@/components/report/report-audio-player";
-import { findActiveTurnIndex } from "@/components/report/report-helpers";
+import {
+  DEBRIEF_MAX_POLL_MS,
+  findActiveTurnIndex,
+} from "@/components/report/report-helpers";
 import {
   ReportFailedView,
   ReportProcessingView,
@@ -20,9 +23,11 @@ import {
 } from "@/components/report/transcript-panel";
 import { getApiErrorCode, getApiErrorMessage } from "@/lib/api-client";
 import {
+  generateInterviewDebrief,
   getInterviewReport,
   intakeQueryKeys,
   type InterviewReportResponse,
+  isDebriefPendingStatus,
   isReportPendingStatus,
   retakeInterview,
   retryInterviewReport,
@@ -72,10 +77,14 @@ export function InterviewReportClient({
   const router = useRouter();
   const queryClient = useQueryClient();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const debriefAudioRef = useRef<HTMLAudioElement | null>(null);
   const pollStartRef = useRef<number | null>(null);
+  const debriefPollStartRef = useRef<number | null>(null);
 
   const [pollingTimedOut, setPollingTimedOut] = useState(false);
   const [pollEpoch, setPollEpoch] = useState(0);
+  const [debriefPollingTimedOut, setDebriefPollingTimedOut] = useState(false);
+  const [debriefPollEpoch, setDebriefPollEpoch] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -85,6 +94,9 @@ export function InterviewReportClient({
     useState<HighlightTurnRequest | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retakeError, setRetakeError] = useState<string | null>(null);
+  const [debriefRequestError, setDebriefRequestError] = useState<string | null>(
+    null,
+  );
 
   const reportQuery = useQuery<InterviewReportResponse>({
     queryKey: intakeQueryKeys.interviewReport(interviewId),
@@ -102,23 +114,37 @@ export function InterviewReportClient({
         return false;
       }
       const status = q.state.data?.report_status;
-      if (!isReportPendingStatus(status)) {
-        return false;
+      if (isReportPendingStatus(status)) {
+        const now = Date.now();
+        if (pollStartRef.current === null) {
+          pollStartRef.current = now;
+        }
+        if (now - pollStartRef.current >= REPORT_MAX_POLL_MS) {
+          return false;
+        }
+        return REPORT_POLL_INTERVAL_MS;
       }
-      const now = Date.now();
-      if (pollStartRef.current === null) {
-        pollStartRef.current = now;
+      const debriefStatus = q.state.data?.debrief_status;
+      if (status === "ready" && isDebriefPendingStatus(debriefStatus)) {
+        const now = Date.now();
+        if (debriefPollStartRef.current === null) {
+          debriefPollStartRef.current = now;
+        }
+        if (now - debriefPollStartRef.current >= DEBRIEF_MAX_POLL_MS) {
+          return false;
+        }
+        return REPORT_POLL_INTERVAL_MS;
       }
-      if (now - pollStartRef.current >= REPORT_MAX_POLL_MS) {
-        return false;
-      }
-      return REPORT_POLL_INTERVAL_MS;
+      debriefPollStartRef.current = null;
+      return false;
     },
   });
 
   const data = reportQuery.data;
   const reportStatus = data?.report_status;
   const isPendingReport = isReportPendingStatus(reportStatus);
+  const isPendingDebrief =
+    reportStatus === "ready" && isDebriefPendingStatus(data?.debrief_status);
 
   useEffect(() => {
     if (!isPendingReport) {
@@ -135,6 +161,22 @@ export function InterviewReportClient({
     }, remaining);
     return () => window.clearTimeout(timer);
   }, [isPendingReport, pollEpoch]);
+
+  useEffect(() => {
+    if (!isPendingDebrief) {
+      debriefPollStartRef.current = null;
+      return;
+    }
+    if (debriefPollStartRef.current === null) {
+      debriefPollStartRef.current = Date.now();
+    }
+    const elapsed = Date.now() - debriefPollStartRef.current;
+    const remaining = Math.max(0, DEBRIEF_MAX_POLL_MS - elapsed);
+    const timer = window.setTimeout(() => {
+      setDebriefPollingTimedOut(true);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [isPendingDebrief, debriefPollEpoch]);
 
   // Refresh dashboard list and memories once report transitions out of pending/generating.
   const prevStatusRef = useRef<string | undefined>(undefined);
@@ -172,9 +214,13 @@ export function InterviewReportClient({
     mutationFn: () => retryInterviewReport(interviewId),
     onSuccess: (updated) => {
       setRetryError(null);
+      setDebriefRequestError(null);
       setPollingTimedOut(false);
+      setDebriefPollingTimedOut(false);
       pollStartRef.current = Date.now();
+      debriefPollStartRef.current = null;
       setPollEpoch((e) => e + 1);
+      setDebriefPollEpoch((e) => e + 1);
       queryClient.setQueryData(
         intakeQueryKeys.interviewReport(interviewId),
         updated,
@@ -188,12 +234,60 @@ export function InterviewReportClient({
     },
   });
 
+  const debriefMutation = useMutation({
+    mutationFn: () => generateInterviewDebrief(interviewId),
+    onSuccess: (updated) => {
+      setDebriefRequestError(null);
+      setDebriefPollingTimedOut(false);
+      debriefPollStartRef.current = Date.now();
+      setDebriefPollEpoch((e) => e + 1);
+      queryClient.setQueryData(
+        intakeQueryKeys.interviewReport(interviewId),
+        updated,
+      );
+    },
+    onError: (err) => {
+      setDebriefRequestError(getApiErrorMessage(err));
+    },
+  });
+
+  const handleDebriefPlayStart = useCallback(() => {
+    const recording = audioRef.current;
+    if (recording && !recording.paused) {
+      recording.pause();
+    }
+  }, []);
+
+  const pauseDebriefAudio = useCallback(() => {
+    const debrief = debriefAudioRef.current;
+    if (debrief && !debrief.paused) {
+      debrief.pause();
+    }
+  }, []);
+
   const handleCheckStatus = useCallback(() => {
     setPollingTimedOut(false);
     pollStartRef.current = Date.now();
     setPollEpoch((e) => e + 1);
     void reportQuery.refetch();
   }, [reportQuery]);
+
+  const handleCheckDebriefStatus = useCallback(() => {
+    setDebriefPollingTimedOut(false);
+    debriefPollStartRef.current = Date.now();
+    setDebriefPollEpoch((e) => e + 1);
+    void reportQuery.refetch();
+  }, [reportQuery]);
+
+  const handleRecordingPlayStateChange = useCallback(
+    (playing: boolean) => {
+      setIsPlaying(playing);
+      if (playing) {
+        pauseDebriefAudio();
+      }
+    },
+    [pauseDebriefAudio],
+  );
 
   const seekTo = useCallback(
     (seconds: number, autoPlay: boolean) => {
@@ -206,12 +300,13 @@ export function InterviewReportClient({
       setAudioLoadError(null);
       audio.currentTime = clamped;
       if (autoPlay) {
+        pauseDebriefAudio();
         void audio.play().catch(() => {
           // Browser autoplay policies can reject if not directly triggered.
         });
       }
     },
-    [],
+    [pauseDebriefAudio],
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -221,6 +316,7 @@ export function InterviewReportClient({
     }
     setAudioLoadError(null);
     if (audio.paused) {
+      pauseDebriefAudio();
       void audio.play().catch((err: unknown) => {
         if (isAbortError(err)) {
           return;
@@ -230,7 +326,7 @@ export function InterviewReportClient({
     } else {
       audio.pause();
     }
-  }, []);
+  }, [pauseDebriefAudio]);
 
   const handleRetryAudio = useCallback(() => {
     const audio = audioRef.current;
@@ -238,14 +334,16 @@ export function InterviewReportClient({
       return;
     }
     setAudioLoadError(null);
+    pauseDebriefAudio();
     audio.load();
+    audio.playbackRate = playbackRate;
     void audio.play().catch((err: unknown) => {
       if (isAbortError(err)) {
         return;
       }
       setAudioLoadError("Still unable to load the audio recording. Try again shortly.");
     });
-  }, []);
+  }, [pauseDebriefAudio, playbackRate]);
 
   const handleCyclePlaybackRate = useCallback(() => {
     setPlaybackRate((prev) => {
@@ -406,6 +504,9 @@ export function InterviewReportClient({
   const sameOriginAudioUrl = data.has_audio
     ? `/api/interviews/${interviewId}/audio`
     : null;
+  const sameOriginDebriefAudioUrl = data.has_debrief_audio
+    ? `/api/interviews/${interviewId}/debrief/audio`
+    : null;
 
   return (
     <StandardPageShell userEmail={userEmail} userName={userName}>
@@ -546,6 +647,18 @@ export function InterviewReportClient({
                   targetDurationMin={data.target_duration_min}
                   parentScore={data.parent_score}
                   parentRoundNumber={data.parent_round_number}
+                  debriefAudioRef={debriefAudioRef}
+                  debriefStatus={data.debrief_status ?? null}
+                  hasDebriefAudio={Boolean(data.has_debrief_audio)}
+                  debriefAudioUrl={sameOriginDebriefAudioUrl}
+                  debriefDurationSec={data.debrief_duration_sec ?? null}
+                  debriefErrorMessage={data.debrief_error_message ?? null}
+                  isGeneratingDebrief={debriefMutation.isPending}
+                  debriefRequestError={debriefRequestError}
+                  debriefPollingTimedOut={debriefPollingTimedOut}
+                  onGenerateDebrief={() => debriefMutation.mutate()}
+                  onCheckDebriefStatus={handleCheckDebriefStatus}
+                  onDebriefPlayStart={handleDebriefPlayStart}
                 />
 
                 <section
@@ -621,7 +734,7 @@ export function InterviewReportClient({
             onCyclePlaybackRate={handleCyclePlaybackRate}
             onTimeUpdate={setCurrentTime}
             onLoadedMetadata={(d) => setAudioDuration(d)}
-            onPlayStateChange={setIsPlaying}
+            onPlayStateChange={handleRecordingPlayStateChange}
             onError={setAudioLoadError}
           />
         ) : null}

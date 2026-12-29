@@ -19,6 +19,7 @@ from caliber_api.auth import CurrentUserDep
 from caliber_api.db import DbSessionDep
 from caliber_api.errors import APIError
 from caliber_api.models import (
+    DebriefStatus,
     DocumentStatus,
     Interview,
     InterviewEvent,
@@ -34,6 +35,7 @@ from caliber_api.queue import JobQueueDep, QueueUnavailableError
 from caliber_api.routes.intake_helpers import (
     StorageDep,
     commit_for_user,
+    enforce_active_debrief_limit,
     enforce_active_job_limit,
     enqueue_or_fail_row,
     get_owned_or_404,
@@ -48,6 +50,7 @@ logger = logging.getLogger("caliber_api.routes.interviews")
 
 CURRENT_RECORDING_CONSENT_VERSION = "v1"
 REPORT_HANDOFF_GRACE_SECONDS = 120
+DEBRIEF_RETRY_COOLDOWN_SECONDS = 15
 MAX_AUDIO_STREAM_CHUNK_BYTES = 2 * 1024 * 1024
 _STREAMING_CHUNK_BYTES = 1024 * 1024
 _RANGE_HEADER_RE = re.compile(r"^bytes=(\d{0,18})-(\d{0,18})$")
@@ -171,6 +174,11 @@ class InterviewReportResponse(BaseModel):
     duration_sec: float | None = None
     has_audio: bool = False
     audio_url: str | None = None
+    debrief_status: str | None = None
+    has_debrief_audio: bool = False
+    debrief_audio_url: str | None = None
+    debrief_duration_sec: float | None = None
+    debrief_error_message: str | None = None
     too_short_reason: str | None = None
     error_message: str | None = None
     can_retry: bool = False
@@ -803,6 +811,11 @@ async def get_interview_report(
             has_valid_plan = False
 
     has_audio = bool(report_row and report_row.audio_object_key)
+    has_debrief_audio = bool(
+        report_row
+        and report_row.debrief_status == DebriefStatus.READY.value
+        and report_row.debrief_audio_object_key
+    )
     effective_report_status, effective_error_message = _resolve_effective_report_state(
         interview_status=row.status,
         ended_at=row.ended_at,
@@ -885,6 +898,19 @@ async def get_interview_report(
         duration_sec=duration_sec,
         has_audio=has_audio,
         audio_url=f"/api/interviews/{row.id}/audio" if has_audio else None,
+        debrief_status=report_row.debrief_status if report_row is not None else None,
+        has_debrief_audio=has_debrief_audio,
+        debrief_audio_url=f"/api/interviews/{row.id}/debrief/audio" if has_debrief_audio else None,
+        debrief_duration_sec=(
+            report_row.debrief_duration_sec
+            if (report_row is not None and has_debrief_audio)
+            else None
+        ),
+        debrief_error_message=(
+            report_row.debrief_error_message
+            if (report_row is not None and report_row.debrief_status == DebriefStatus.FAILED.value)
+            else None
+        ),
         too_short_reason=report_row.too_short_reason if report_row is not None else None,
         error_message=effective_error_message,
         can_retry=can_retry,
@@ -923,6 +949,7 @@ async def retry_interview_report(
     user: CurrentUserDep,
     db: DbSessionDep,
     job_queue: JobQueueDep,
+    storage: StorageDep,
 ) -> InterviewReportResponse:
     """Re-enqueue evaluation for a failed or unreadable completed interview report."""
     row = await _get_owned_interview_for_update(db, interview_id, user.user_id)
@@ -1021,6 +1048,8 @@ async def retry_interview_report(
         final_phase=None,
         target_duration_min=row.target_duration_min,
     )
+    old_debrief_key = report_row.debrief_audio_object_key
+
     if not eligible:
         report_row.status = ReportStatus.TOO_SHORT.value
         report_row.too_short_reason = too_short_reason
@@ -1028,8 +1057,20 @@ async def retry_interview_report(
         report_row.report_json = None
         report_row.overall_score = None
         report_row.verdict = None
+        report_row.debrief_status = None
+        report_row.debrief_audio_object_key = None
+        report_row.debrief_audio_content_type = None
+        report_row.debrief_audio_size_bytes = None
+        report_row.debrief_duration_sec = None
+        report_row.debrief_error_message = None
+        report_row.debrief_updated_at = None
         report_row.updated_at = utcnow()
         await db.commit()
+        if old_debrief_key:
+            try:
+                await storage.delete_object(old_debrief_key)
+            except StorageError:
+                logger.warning("Best-effort cleanup failed for stale debrief %s", old_debrief_key)
         return await get_interview_report(interview_id, user, db)
 
     await enforce_active_job_limit(db, user.user_id, lock=True)
@@ -1039,8 +1080,20 @@ async def retry_interview_report(
     report_row.report_json = None
     report_row.overall_score = None
     report_row.verdict = None
+    report_row.debrief_status = None
+    report_row.debrief_audio_object_key = None
+    report_row.debrief_audio_content_type = None
+    report_row.debrief_audio_size_bytes = None
+    report_row.debrief_duration_sec = None
+    report_row.debrief_error_message = None
+    report_row.debrief_updated_at = None
     report_row.updated_at = utcnow()
     await db.commit()
+    if old_debrief_key:
+        try:
+            await storage.delete_object(old_debrief_key)
+        except StorageError:
+            logger.warning("Best-effort cleanup failed for stale debrief %s", old_debrief_key)
 
     try:
         await job_queue.enqueue_evaluate_interview(interview_id, unique_retry=True)
@@ -1065,6 +1118,342 @@ async def retry_interview_report(
         ) from exc
 
     return await get_interview_report(interview_id, user, db)
+
+
+async def _stream_private_audio_object(
+    *,
+    storage: Any,
+    object_key: str,
+    content_type: str,
+    known_size: int | None,
+    range_header: str | None,
+    not_found_code: str,
+    not_found_message: str,
+) -> Response:
+    """Stream a private audio object from GCS with bounded-memory HTTP 206 range support."""
+    if not known_size or known_size <= 0:
+        try:
+            known_size = await storage.get_object_size(object_key)
+        except ObjectNotFoundError as exc:
+            raise APIError(
+                status_code=404,
+                code=not_found_code,
+                message=not_found_message,
+            ) from exc
+        except StorageError as exc:
+            raise APIError(
+                status_code=503,
+                code="STORAGE_UNAVAILABLE",
+                message="Unable to load audio right now.",
+            ) from exc
+
+    if known_size <= 0:
+        raise APIError(
+            status_code=404,
+            code=not_found_code,
+            message=not_found_message,
+        )
+
+    if _should_apply_range_header(range_header):
+        assert range_header is not None
+        parsed = _parse_byte_range(range_header, known_size)
+        if parsed is None:
+            return Response(
+                status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+                headers={"Content-Range": f"bytes */{known_size}"},
+            )
+        start, end = parsed
+        try:
+            chunk = await storage.download_range(
+                object_key,
+                start=start,
+                end=end,
+            )
+        except ObjectNotFoundError as exc:
+            raise APIError(
+                status_code=404,
+                code=not_found_code,
+                message=not_found_message,
+            ) from exc
+        except StorageError as exc:
+            raise APIError(
+                status_code=503,
+                code="STORAGE_UNAVAILABLE",
+                message="Unable to load audio right now.",
+            ) from exc
+
+        return Response(
+            content=chunk,
+            status_code=status.HTTP_206_PARTIAL_CONTENT,
+            media_type=content_type,
+            headers={
+                "Accept-Ranges": "bytes",
+                "Content-Range": f"bytes {start}-{start + len(chunk) - 1}/{known_size}",
+                "Content-Length": str(len(chunk)),
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+    first_end = min(known_size - 1, _STREAMING_CHUNK_BYTES - 1)
+    try:
+        first_chunk = await storage.download_range(
+            object_key,
+            start=0,
+            end=first_end,
+        )
+    except ObjectNotFoundError as exc:
+        raise APIError(
+            status_code=404,
+            code=not_found_code,
+            message=not_found_message,
+        ) from exc
+    except StorageError as exc:
+        raise APIError(
+            status_code=503,
+            code="STORAGE_UNAVAILABLE",
+            message="Unable to load audio right now.",
+        ) from exc
+
+    if known_size <= _STREAMING_CHUNK_BYTES:
+        return Response(
+            content=first_chunk,
+            status_code=status.HTTP_200_OK,
+            media_type=content_type,
+            headers={
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(first_chunk)),
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+    async def _stream_audio() -> AsyncIterator[bytes]:
+        yield first_chunk
+        offset = len(first_chunk)
+        while offset < known_size:
+            chunk_end = min(known_size - 1, offset + _STREAMING_CHUNK_BYTES - 1)
+            next_chunk = await storage.download_range(
+                object_key,
+                start=offset,
+                end=chunk_end,
+            )
+            if not next_chunk:
+                break
+            yield next_chunk
+            offset += len(next_chunk)
+
+    return StreamingResponse(
+        _stream_audio(),
+        status_code=status.HTTP_200_OK,
+        media_type=content_type,
+        headers={
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(known_size),
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.post("/{interview_id}/debrief/generate", response_model=InterviewReportResponse)
+async def generate_interview_debrief(
+    interview_id: UUID,
+    user: CurrentUserDep,
+    db: DbSessionDep,
+    job_queue: JobQueueDep,
+    storage: StorageDep,
+) -> InterviewReportResponse:
+    """Enqueue Bulbul v4 Pro spoken coaching debrief synthesis for a ready report."""
+    # Check whether an already-ready debrief object still exists in GCS before acquiring
+    # any row locks, so we never hold a FOR UPDATE lock across a storage network call.
+    missing_ready_object_key: str | None = None
+    existing_ready_key = await db.scalar(
+        select(InterviewReport.debrief_audio_object_key)
+        .join(Interview, Interview.id == InterviewReport.interview_id)
+        .where(
+            Interview.id == interview_id,
+            Interview.user_id == user.user_id,
+            Interview.status == InterviewStatus.COMPLETED.value,
+            InterviewReport.status == ReportStatus.READY.value,
+            InterviewReport.debrief_status == DebriefStatus.READY.value,
+            InterviewReport.debrief_audio_object_key.is_not(None),
+        )
+    )
+    if existing_ready_key:
+        await db.rollback()
+        try:
+            existing_size = await storage.get_object_size(existing_ready_key)
+        except ObjectNotFoundError:
+            missing_ready_object_key = existing_ready_key
+        except StorageError as exc:
+            logger.warning(
+                "Failed to verify debrief audio %s in storage for interview %s: %s",
+                existing_ready_key,
+                interview_id,
+                exc,
+            )
+            raise APIError(
+                status_code=503,
+                code="STORAGE_UNAVAILABLE",
+                message="Audio storage is temporarily unavailable. Please try again.",
+            ) from exc
+        else:
+            if existing_size > 0:
+                return await get_interview_report(interview_id, user, db)
+            missing_ready_object_key = existing_ready_key
+
+    row = await _get_owned_interview_for_update(db, interview_id, user.user_id)
+    if row.status != InterviewStatus.COMPLETED.value:
+        await db.rollback()
+        raise APIError(
+            status_code=409,
+            code="INTERVIEW_NOT_COMPLETED",
+            message="Spoken debriefs are only available after the interview completes.",
+        )
+
+    report_row = await db.scalar(
+        select(InterviewReport)
+        .where(InterviewReport.interview_id == interview_id)
+        .with_for_update()
+    )
+    if (
+        report_row is None
+        or report_row.status != ReportStatus.READY.value
+        or report_row.report_json is None
+    ):
+        await db.rollback()
+        raise APIError(
+            status_code=409,
+            code="REPORT_NOT_READY",
+            message="Wait until the written evaluation report is ready before generating audio.",
+        )
+
+    try:
+        InterviewReportData.model_validate(report_row.report_json)
+    except ValidationError as exc:
+        await db.rollback()
+        raise APIError(
+            status_code=409,
+            code="REPORT_NOT_READY",
+            message="Stored report data is invalid. Retry the report evaluation first.",
+        ) from exc
+
+    if report_row.debrief_status in (
+        DebriefStatus.PENDING.value,
+        DebriefStatus.GENERATING.value,
+    ):
+        await db.rollback()
+        return await get_interview_report(interview_id, user, db)
+
+    if (
+        report_row.debrief_status == DebriefStatus.READY.value
+        and report_row.debrief_audio_object_key
+        and report_row.debrief_audio_object_key != missing_ready_object_key
+    ):
+        await db.rollback()
+        return await get_interview_report(interview_id, user, db)
+
+    now = utcnow()
+    if (
+        report_row.debrief_status == DebriefStatus.FAILED.value
+        and report_row.debrief_updated_at is not None
+    ):
+        elapsed_sec = (now - report_row.debrief_updated_at).total_seconds()
+        if elapsed_sec < DEBRIEF_RETRY_COOLDOWN_SECONDS:
+            retry_after = max(1, int(DEBRIEF_RETRY_COOLDOWN_SECONDS - elapsed_sec + 0.999))
+            await db.rollback()
+            raise APIError(
+                status_code=429,
+                code="DEBRIEF_RETRY_COOLDOWN",
+                message=(f"Please wait {retry_after} seconds before retrying the spoken debrief."),
+            )
+
+    await enforce_active_debrief_limit(db, user.user_id, lock=True)
+
+    if missing_ready_object_key is not None:
+        report_row.debrief_audio_object_key = None
+        report_row.debrief_audio_content_type = None
+        report_row.debrief_audio_size_bytes = None
+        report_row.debrief_duration_sec = None
+
+    report_row.debrief_status = DebriefStatus.PENDING.value
+    report_row.debrief_error_message = None
+    report_row.debrief_updated_at = now
+    await db.commit()
+
+    try:
+        await job_queue.enqueue_generate_debrief_audio(interview_id, unique_retry=True)
+    except QueueUnavailableError as exc:
+        await db.execute(
+            update(InterviewReport)
+            .where(
+                InterviewReport.interview_id == interview_id,
+                InterviewReport.debrief_status == DebriefStatus.PENDING.value,
+                InterviewReport.debrief_updated_at == now,
+            )
+            .values(
+                debrief_status=DebriefStatus.FAILED.value,
+                debrief_error_message=(
+                    "Spoken debrief queue was temporarily unavailable. Please try again."
+                ),
+                debrief_updated_at=utcnow(),
+            )
+        )
+        await db.commit()
+        raise APIError(
+            status_code=503,
+            code="QUEUE_UNAVAILABLE",
+            message="Spoken debrief queue is temporarily unavailable. Please try again shortly.",
+        ) from exc
+
+    return await get_interview_report(interview_id, user, db)
+
+
+@router.get("/{interview_id}/debrief/audio")
+async def get_interview_debrief_audio(
+    interview_id: UUID,
+    user: CurrentUserDep,
+    db: DbSessionDep,
+    storage: StorageDep,
+    range_header: str | None = Header(default=None, alias="Range"),
+) -> Response:
+    """Stream private Bulbul v4 Pro spoken coaching debrief audio with HTTP 206 range support."""
+    row = await get_owned_or_404(db, Interview, interview_id, user.user_id, "Interview")
+    if row.status != InterviewStatus.COMPLETED.value:
+        raise APIError(
+            status_code=409,
+            code="INTERVIEW_NOT_COMPLETED",
+            message="Spoken debrief playback is available once the interview completes.",
+        )
+
+    report_row = await db.scalar(
+        select(InterviewReport).where(InterviewReport.interview_id == interview_id)
+    )
+    if (
+        report_row is None
+        or report_row.debrief_status != DebriefStatus.READY.value
+        or not report_row.debrief_audio_object_key
+    ):
+        raise APIError(
+            status_code=404,
+            code="DEBRIEF_NOT_FOUND",
+            message="No spoken coaching debrief is available for this interview yet.",
+        )
+
+    debrief_object_key = report_row.debrief_audio_object_key
+    content_type = report_row.debrief_audio_content_type or "audio/wav"
+    known_size = report_row.debrief_audio_size_bytes
+
+    # Release the DB connection back to the pool BEFORE reading from object storage.
+    await db.close()
+
+    return await _stream_private_audio_object(
+        storage=storage,
+        object_key=debrief_object_key,
+        content_type=content_type,
+        known_size=known_size,
+        range_header=range_header,
+        not_found_code="DEBRIEF_NOT_FOUND",
+        not_found_message="Spoken coaching debrief audio could not be found in storage.",
+    )
 
 
 @router.get("/{interview_id}/audio")
@@ -1101,125 +1490,14 @@ async def get_interview_audio(
     # Release the DB connection back to the pool BEFORE reading from object storage.
     await db.close()
 
-    if not known_size or known_size <= 0:
-        try:
-            known_size = await storage.get_object_size(audio_object_key)
-        except ObjectNotFoundError as exc:
-            raise APIError(
-                status_code=404,
-                code="RECORDING_NOT_FOUND",
-                message="Audio recording file could not be found in storage.",
-            ) from exc
-        except StorageError as exc:
-            raise APIError(
-                status_code=503,
-                code="STORAGE_UNAVAILABLE",
-                message="Unable to load audio recording right now.",
-            ) from exc
-
-    if known_size <= 0:
-        raise APIError(
-            status_code=404,
-            code="RECORDING_NOT_FOUND",
-            message="Audio recording file is empty.",
-        )
-
-    if _should_apply_range_header(range_header):
-        assert range_header is not None
-        parsed = _parse_byte_range(range_header, known_size)
-        if parsed is None:
-            return Response(
-                status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
-                headers={"Content-Range": f"bytes */{known_size}"},
-            )
-        start, end = parsed
-        try:
-            chunk = await storage.download_range(
-                audio_object_key,
-                start=start,
-                end=end,
-            )
-        except ObjectNotFoundError as exc:
-            raise APIError(
-                status_code=404,
-                code="RECORDING_NOT_FOUND",
-                message="Audio recording file could not be found in storage.",
-            ) from exc
-        except StorageError as exc:
-            raise APIError(
-                status_code=503,
-                code="STORAGE_UNAVAILABLE",
-                message="Unable to load audio recording right now.",
-            ) from exc
-
-        return Response(
-            content=chunk,
-            status_code=status.HTTP_206_PARTIAL_CONTENT,
-            media_type=content_type,
-            headers={
-                "Accept-Ranges": "bytes",
-                "Content-Range": f"bytes {start}-{start + len(chunk) - 1}/{known_size}",
-                "Content-Length": str(len(chunk)),
-                "Cache-Control": "private, no-store",
-            },
-        )
-
-    first_end = min(known_size - 1, _STREAMING_CHUNK_BYTES - 1)
-    try:
-        first_chunk = await storage.download_range(
-            audio_object_key,
-            start=0,
-            end=first_end,
-        )
-    except ObjectNotFoundError as exc:
-        raise APIError(
-            status_code=404,
-            code="RECORDING_NOT_FOUND",
-            message="Audio recording file could not be found in storage.",
-        ) from exc
-    except StorageError as exc:
-        raise APIError(
-            status_code=503,
-            code="STORAGE_UNAVAILABLE",
-            message="Unable to load audio recording right now.",
-        ) from exc
-
-    if known_size <= _STREAMING_CHUNK_BYTES:
-        return Response(
-            content=first_chunk,
-            status_code=status.HTTP_200_OK,
-            media_type=content_type,
-            headers={
-                "Accept-Ranges": "bytes",
-                "Content-Length": str(len(first_chunk)),
-                "Cache-Control": "private, no-store",
-            },
-        )
-
-    async def _stream_audio() -> AsyncIterator[bytes]:
-        yield first_chunk
-        offset = len(first_chunk)
-        while offset < known_size:
-            chunk_end = min(known_size - 1, offset + _STREAMING_CHUNK_BYTES - 1)
-            next_chunk = await storage.download_range(
-                audio_object_key,
-                start=offset,
-                end=chunk_end,
-            )
-            if not next_chunk:
-                break
-            yield next_chunk
-            offset += len(next_chunk)
-
-    return StreamingResponse(
-        _stream_audio(),
-        status_code=status.HTTP_200_OK,
-        media_type=content_type,
-        headers={
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(known_size),
-            "Cache-Control": "private, no-store",
-        },
+    return await _stream_private_audio_object(
+        storage=storage,
+        object_key=audio_object_key,
+        content_type=content_type,
+        known_size=known_size,
+        range_header=range_header,
+        not_found_code="RECORDING_NOT_FOUND",
+        not_found_message="Audio recording file could not be found in storage.",
     )
 
 
@@ -1230,7 +1508,7 @@ async def delete_interview(
     db: DbSessionDep,
     storage: StorageDep,
 ) -> Response:
-    """Delete stored recording from GCS first, then delete the DB row (no orphaned voice PII)."""
+    """Delete stored recording & debrief audio from GCS first, then delete the DB row."""
     row = await _get_owned_interview_for_update(db, interview_id, user.user_id)
     if row.status == InterviewStatus.IN_PROGRESS.value:
         await db.rollback()
@@ -1240,24 +1518,30 @@ async def delete_interview(
             message="Cannot delete an interview while it is in progress. End it first.",
         )
 
-    audio_key = await db.scalar(
-        select(InterviewReport.audio_object_key).where(InterviewReport.interview_id == interview_id)
-    )
-    if audio_key:
+    audio_keys_row = (
+        await db.execute(
+            select(
+                InterviewReport.audio_object_key,
+                InterviewReport.debrief_audio_object_key,
+            ).where(InterviewReport.interview_id == interview_id)
+        )
+    ).first()
+    keys_to_delete = [key for key in (audio_keys_row or ()) if isinstance(key, str) and key.strip()]
+    for obj_key in keys_to_delete:
         try:
-            await storage.delete_object(audio_key)
+            await storage.delete_object(obj_key)
         except StorageError as exc:
             await db.rollback()
             logger.error(
-                "Failed to delete recording %s from storage for interview %s: %s",
-                audio_key,
+                "Failed to delete stored audio %s from storage for interview %s: %s",
+                obj_key,
                 interview_id,
                 exc,
             )
             raise APIError(
                 status_code=503,
                 code="STORAGE_UNAVAILABLE",
-                message="Unable to delete stored interview recording right now. Please try again.",
+                message="Unable to delete stored interview audio right now. Please try again.",
             ) from exc
 
     await db.delete(row)

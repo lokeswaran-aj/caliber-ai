@@ -35,6 +35,15 @@ class ReportStatus(StrEnum):
     FAILED = "failed"
 
 
+class DebriefStatus(StrEnum):
+    """Lifecycle status for an async Bulbul v4 Pro spoken coaching debrief."""
+
+    PENDING = "pending"
+    GENERATING = "generating"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class MemoryStatus(StrEnum):
     """Lifecycle status for a cross-session technical weakness memory."""
 

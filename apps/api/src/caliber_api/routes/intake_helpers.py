@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from caliber_api.config import get_settings
 from caliber_api.errors import APIError
 from caliber_api.models import (
+    DebriefStatus,
     DocumentStatus,
     Interview,
     InterviewReport,
@@ -166,6 +167,47 @@ async def enforce_active_job_limit(
             code="TOO_MANY_REQUESTS",
             message=(
                 f"You already have {limit} background jobs in progress. "
+                "Please wait for one to finish before starting another."
+            ),
+        )
+
+
+async def enforce_active_debrief_limit(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    max_active_debriefs: int | None = None,
+    lock: bool = True,
+) -> None:
+    """Reject new debrief jobs with 429 if user already has too many active debriefs."""
+    if lock:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"caliber-active-debriefs:{user_id}"},
+        )
+
+    limit = (
+        max_active_debriefs
+        if max_active_debriefs is not None
+        else get_settings().max_active_jobs_per_user
+    )
+    active_count = await session.scalar(
+        select(func.count())
+        .select_from(InterviewReport)
+        .join(Interview, Interview.id == InterviewReport.interview_id)
+        .where(
+            Interview.user_id == user_id,
+            InterviewReport.debrief_status.in_(
+                [DebriefStatus.PENDING.value, DebriefStatus.GENERATING.value]
+            ),
+        )
+    )
+    if int(active_count or 0) >= limit:
+        raise APIError(
+            status_code=429,
+            code="TOO_MANY_REQUESTS",
+            message=(
+                f"You already have {limit} spoken debriefs generating. "
                 "Please wait for one to finish before starting another."
             ),
         )

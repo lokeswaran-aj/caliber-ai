@@ -13,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from caliber_api.config import get_settings
 from caliber_api.db import create_db_engine, create_session_factory
 from caliber_api.queue import build_redis_settings
-from caliber_api.services import FirecrawlScraper, SarvamExtractor
+from caliber_api.services import DebriefSynthesizer, FirecrawlScraper, SarvamExtractor
 from caliber_api.worker.common import JOB_MAX_TRIES, JOB_TIMEOUT_SECONDS
+from caliber_api.worker.debrief_jobs import generate_debrief_audio_job
 from caliber_api.worker.jd_jobs import extract_job_description_job
 from caliber_api.worker.plan_jobs import generate_interview_plan_job
 from caliber_api.worker.reaper import reap_stale_jobs
@@ -72,6 +73,11 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["session_factory"] = create_session_factory(engine)
     ctx["storage"] = storage
     ctx["sarvam_extractor"] = SarvamExtractor(sarvam_client)
+    ctx["debrief_synthesizer"] = DebriefSynthesizer(
+        api_key=settings.sarvam_api_key or "",
+        model=settings.sarvam_debrief_model,
+        speaker=settings.sarvam_debrief_speaker,
+    )
     ctx["firecrawl_scraper"] = FirecrawlScraper(firecrawl_client)
     ctx["max_tries"] = JOB_MAX_TRIES
 
@@ -91,6 +97,7 @@ class WorkerSettings:
         extract_job_description_job,
         generate_interview_plan_job,
         evaluate_interview_job,
+        generate_debrief_audio_job,
     ]
     cron_jobs = [
         cron(

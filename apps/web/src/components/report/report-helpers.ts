@@ -1,4 +1,5 @@
 import type {
+  DebriefStatus,
   ReportVerdict,
   RubricScores,
   TopicCategory,
@@ -161,4 +162,55 @@ export function getRubricItems(rubric: RubricScores): RubricRowItem[] {
     });
   }
   return items;
+}
+
+export const DEBRIEF_PLAYBACK_RATES = [1, 1.25, 1.5] as const;
+export const DEBRIEF_KEYBOARD_SEEK_STEP_SECONDS = 5;
+export const DEBRIEF_MAX_POLL_MS = 6 * 60 * 1000;
+
+export function getNextDebriefRate(current: number): number {
+  const idx = DEBRIEF_PLAYBACK_RATES.indexOf(
+    current as (typeof DEBRIEF_PLAYBACK_RATES)[number],
+  );
+  if (idx === -1 || idx === DEBRIEF_PLAYBACK_RATES.length - 1) {
+    return DEBRIEF_PLAYBACK_RATES[0];
+  }
+  return DEBRIEF_PLAYBACK_RATES[idx + 1];
+}
+
+export type DebriefStripViewState =
+  | "ready"
+  | "pending"
+  | "pending_timeout"
+  | "failed"
+  | "idle";
+
+export function resolveDebriefStripViewState(input: {
+  debriefStatus: DebriefStatus | null;
+  hasDebriefAudio: boolean;
+  debriefAudioUrl: string | null;
+  isGeneratingRequest: boolean;
+  requestError: string | null;
+  pollingTimedOut: boolean;
+}): DebriefStripViewState {
+  if (
+    input.debriefStatus === "ready" &&
+    input.hasDebriefAudio &&
+    Boolean(input.debriefAudioUrl)
+  ) {
+    return "ready";
+  }
+  const isPending =
+    input.debriefStatus === "pending" ||
+    input.debriefStatus === "generating" ||
+    input.isGeneratingRequest;
+  if (isPending) {
+    return input.pollingTimedOut && !input.isGeneratingRequest
+      ? "pending_timeout"
+      : "pending";
+  }
+  if (input.debriefStatus === "failed" || Boolean(input.requestError)) {
+    return "failed";
+  }
+  return "idle";
 }

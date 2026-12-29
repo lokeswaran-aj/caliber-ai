@@ -6,8 +6,10 @@ import {
   getRubricItems,
   getVerdictMeta,
 } from "@/components/report/report-helpers";
-import type { InterviewReportData } from "@/lib/intake-api";
+import { SpokenDebriefStrip } from "@/components/report/spoken-debrief-strip";
+import type { DebriefStatus, InterviewReportData } from "@/lib/intake-api";
 import { Chip } from "@heroui/react";
+import type { RefObject } from "react";
 
 export interface ReportSummarySectionProps {
   report: InterviewReportData;
@@ -15,6 +17,18 @@ export interface ReportSummarySectionProps {
   targetDurationMin: number;
   parentScore?: number | null;
   parentRoundNumber?: number | null;
+  debriefAudioRef?: RefObject<HTMLAudioElement | null>;
+  debriefStatus?: DebriefStatus | null;
+  hasDebriefAudio?: boolean;
+  debriefAudioUrl?: string | null;
+  debriefDurationSec?: number | null;
+  debriefErrorMessage?: string | null;
+  isGeneratingDebrief?: boolean;
+  debriefRequestError?: string | null;
+  debriefPollingTimedOut?: boolean;
+  onGenerateDebrief?: () => void;
+  onCheckDebriefStatus?: () => void;
+  onDebriefPlayStart?: () => void;
 }
 
 export function ReportSummarySection({
@@ -23,6 +37,18 @@ export function ReportSummarySection({
   targetDurationMin,
   parentScore = null,
   parentRoundNumber = null,
+  debriefAudioRef,
+  debriefStatus = null,
+  hasDebriefAudio = false,
+  debriefAudioUrl = null,
+  debriefDurationSec = null,
+  debriefErrorMessage = null,
+  isGeneratingDebrief = false,
+  debriefRequestError = null,
+  debriefPollingTimedOut = false,
+  onGenerateDebrief,
+  onCheckDebriefStatus,
+  onDebriefPlayStart,
 }: ReportSummarySectionProps) {
   const verdict = getVerdictMeta(report.verdict);
   const rubricItems = getRubricItems(report.rubric);
@@ -126,6 +152,23 @@ export function ReportSummarySection({
             </dd>
           </div>
         </dl>
+
+        {debriefAudioRef && onGenerateDebrief ? (
+          <SpokenDebriefStrip
+            audioRef={debriefAudioRef}
+            debriefStatus={debriefStatus}
+            hasDebriefAudio={hasDebriefAudio}
+            debriefAudioUrl={debriefAudioUrl}
+            debriefDurationSec={debriefDurationSec}
+            debriefErrorMessage={debriefErrorMessage}
+            isGeneratingRequest={isGeneratingDebrief}
+            requestError={debriefRequestError}
+            pollingTimedOut={debriefPollingTimedOut}
+            onGenerate={onGenerateDebrief}
+            onCheckStatus={onCheckDebriefStatus}
+            onPlayStart={onDebriefPlayStart}
+          />
+        ) : null}
       </div>
 
       {/* Rubric breakdown — discrete 5-segment architectural meters */}

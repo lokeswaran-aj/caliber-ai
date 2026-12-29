@@ -19,11 +19,11 @@ resource "google_storage_bucket" "uploads" {
     }
   }
 
-  # Expire unreferenced or aged voice recordings under recordings/ after 90 days (DPDP retention).
+  # Expire unreferenced or aged voice recordings & spoken debriefs after 90 days (DPDP retention).
   lifecycle_rule {
     condition {
       age            = 90
-      matches_prefix = ["recordings/"]
+      matches_prefix = ["recordings/", "debriefs/"]
     }
     action {
       type = "Delete"
